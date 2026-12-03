@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6a6a70"/><stop offset=".5" stop-color="#1c1c1f"/><stop offset="1" stop-color="#46464c"/>
+    </linearGradient>
+    <radialGradient id="f" cx=".5" cy=".4" r=".7">
+      <stop offset="0" stop-color="#1d1d21"/><stop offset="1" stop-color="#060607"/>
+    </radialGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="#0b0b0c"/>
+  <circle cx="512" cy="512" r="400" fill="url(#b)"/>
+  <circle cx="512" cy="512" r="372" fill="url(#f)"/>
+  <path d="M 795 680 A 330 330 0 0 1 742 748" stroke="#d5001c" stroke-width="34" fill="none"/>
+  <g stroke="#ecebe8" stroke-width="22" stroke-linecap="round">
+    <line x1="279" y1="745" x2="315" y2="709"/>
+    <line x1="182" y1="512" x2="232" y2="512"/>
+    <line x1="279" y1="279" x2="315" y2="315"/>
+    <line x1="512" y1="182" x2="512" y2="232"/>
+    <line x1="745" y1="279" x2="709" y2="315"/>
+    <line x1="842" y1="512" x2="792" y2="512"/>
+  </g>
+  <g transform="rotate(-38 512 512)">
+    <path d="M 512 498 L 790 509 L 790 515 L 512 526 Z" fill="#ff3b1f"/>
+    <path d="M 512 500 L 430 506 L 430 518 L 512 524 Z" fill="#ff3b1f"/>
+  </g>
+  <circle cx="512" cy="512" r="52" fill="#111113" stroke="#3a3a3f" stroke-width="10"/>
+</svg>
