@@ -1,15 +1,47 @@
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Instant};
 
 use serde::Serialize;
-use sysinfo::System;
+use sysinfo::{Networks, System};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, State, WindowEvent,
 };
 
-/// Giữ một đối tượng System dùng lại giữa các lần đo (đo CPU cần so với lần trước).
-struct SysState(Mutex<System>);
+/// Giữ trạng thái đo giữa các lần gọi (CPU và tốc độ mạng cần so với lần đo trước).
+struct Monitor {
+    sys: System,
+    nets: Networks,
+    last_rx: u64,
+    last_tx: u64,
+    last_at: Instant,
+}
+
+struct SysState(Mutex<Monitor>);
+
+impl Monitor {
+    fn new() -> Self {
+        let nets = Networks::new_with_refreshed_list().expect("Không đọc được card mạng");
+        let (rx, tx) = totals(&nets);
+        Monitor {
+            sys: System::new().expect("Không đọc được thông tin hệ thống"),
+            nets,
+            last_rx: rx,
+            last_tx: tx,
+            last_at: Instant::now(),
+        }
+    }
+}
+
+/// Tổng byte nhận/gửi trên mọi card mạng (bỏ qua loopback).
+fn totals(nets: &Networks) -> (u64, u64) {
+    nets.iter()
+        .filter(|(name, _)| {
+            let n = name.to_string_lossy();
+            !n.starts_with("lo") && !n.contains("Loopback")
+        })
+        .fold((0, 0), |(rx, tx), (_, d)| (rx + d.total_received(), tx + d.total_transmitted()))
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,18 +49,60 @@ struct SystemStats {
     cpu: f32,
     mem_used: u64,
     mem_total: u64,
+    /// byte/giây
+    net_down: f64,
+    net_up: f64,
 }
 
-/// Lệnh gọi từ giao diện: `invoke("system_stats")`
+/// Lệnh gọi từ giao diện mỗi giây: `invoke("system_stats")`
 #[tauri::command]
 fn system_stats(state: State<'_, SysState>) -> SystemStats {
-    let mut sys = state.0.lock().unwrap();
-    sys.refresh_cpu_usage();
-    sys.refresh_memory();
+    let mut m = state.0.lock().unwrap();
+    m.sys.refresh_cpu_usage();
+    m.sys.refresh_memory();
+    m.nets.refresh(true);
+
+    let (rx, tx) = totals(&m.nets);
+    let secs = m.last_at.elapsed().as_secs_f64().max(0.001);
+    let net_down = rx.saturating_sub(m.last_rx) as f64 / secs;
+    let net_up = tx.saturating_sub(m.last_tx) as f64 / secs;
+    m.last_rx = rx;
+    m.last_tx = tx;
+    m.last_at = Instant::now();
+
     SystemStats {
-        cpu: sys.global_cpu_usage(),
-        mem_used: sys.used_memory(),
-        mem_total: sys.total_memory(),
+        cpu: m.sys.global_cpu_usage(),
+        mem_used: m.sys.used_memory(),
+        mem_total: m.sys.total_memory(),
+        net_down,
+        net_up,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemInfo {
+    os: String,
+    host: String,
+    cpu_brand: String,
+    cores: usize,
+    threads: usize,
+    uptime: u64,
+}
+
+/// Thông tin máy (ít thay đổi), dùng cho trang Hệ thống.
+#[tauri::command]
+fn system_info(state: State<'_, SysState>) -> SystemInfo {
+    let mut m = state.0.lock().unwrap();
+    m.sys.refresh_cpu_all();
+    let cpus = m.sys.cpus();
+    SystemInfo {
+        os: System::long_os_version().unwrap_or_default(),
+        host: System::host_name().unwrap_or_default(),
+        cpu_brand: cpus.first().map(|c| c.brand().trim().to_string()).unwrap_or_default(),
+        cores: System::physical_core_count().unwrap_or(0),
+        threads: cpus.len(),
+        uptime: System::uptime().unwrap_or(0),
     }
 }
 
@@ -62,8 +136,8 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_process::init())
-        .manage(SysState(Mutex::new(System::new().expect("Không đọc được thông tin hệ thống"))))
-        .invoke_handler(tauri::generate_handler![system_stats])
+        .manage(SysState(Mutex::new(Monitor::new())))
+        .invoke_handler(tauri::generate_handler![system_stats, system_info])
         .setup(|app| {
             // --- Biểu tượng dưới khay hệ thống ---
             let show = MenuItem::with_id(app, "show", "Mở Cockpit", true, None::<&str>)?;

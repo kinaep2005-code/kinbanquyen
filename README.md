@@ -3,8 +3,14 @@
 Bảng điều khiển cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + TypeScript**.
 Giao diện lấy cảm hứng từ khoang lái xe thể thao.
 
-**Giai đoạn 1 (đã xong):** khung dashboard, cụm đồng hồ CPU/RAM/giờ, khay hệ thống, tự chạy cùng máy, tự cập nhật.
-Các widget Nhạc, Ghi chú, Livestream mới có giao diện, sẽ hoàn thiện ở giai đoạn 2–4.
+**Giai đoạn 1 (đã xong):**
+- Bố cục khoang lái: **taplo** (3 đồng hồ kim) ở trên, **màn hình trung tâm** ở dưới với cột ứng dụng và **núm xoay chọn chế độ lái**
+- 3 chế độ lái: **COMFORT** (làm việc, nghe nhạc) · **SPORT** (chơi game, theo dõi hiệu năng) · **LIVE** (livestream). Mỗi chế độ đổi đồng hồ hiển thị gì, mở ứng dụng nào và màu nhấn
+- Kim quét hết vòng mỗi lần mở app hoặc đổi chế độ
+- Số liệu thật: CPU, RAM, tốc độ mạng lên/xuống, thời gian bật máy
+- Khay hệ thống, tự chạy cùng máy, tự cập nhật
+
+Ứng dụng Âm nhạc, Ghi chú, Livestream mới có giao diện (nút LIVE chạy chế độ thử), sẽ hoàn thiện ở giai đoạn 2–4.
 
 ---
 
@@ -72,32 +78,40 @@ Dữ liệu (ghi chú, cài đặt) nằm trong thư mục AppData nên **không
 
 ```
 src/
-  App.tsx                  bố cục chính
-  styles.css               toàn bộ giao diện (đổi màu, font ở :root)
+  App.tsx                  bố cục chính, trạng thái chế độ lái
+  modes.ts                 định nghĩa các chế độ lái (đồng hồ nào, ứng dụng nào)
+  metrics.ts               các số liệu gắn được lên đồng hồ (CPU, RAM, mạng, ON AIR…)
+  styles.css               toàn bộ giao diện; màu nhấn từng chế độ ở [data-mode]
   components/
-    Cluster.tsx            cụm đồng hồ + đèn báo
+    Cluster.tsx            taplo: 3 đồng hồ + đèn báo + hiệu ứng kim quét
+    Console.tsx            màn hình trung tâm: cột ứng dụng · màn hình · núm xoay
+    ModeKnob.tsx           núm xoay chọn chế độ lái
     Gauge.tsx, ClockGauge.tsx, dial.tsx   đồng hồ kim (SVG)
-    TitleBar.tsx           thanh tiêu đề tự vẽ
-    SettingsDrawer.tsx     bảng cài đặt
-    WidgetCard.tsx         khung chung của widget
+    TitleBar.tsx, icons.tsx
+  apps/
+    registry.ts            danh sách ứng dụng ở cột trái
+    media/ live/ notes/ system/ settings/
   lib/
-    useUpdater.ts          kiểm tra / cài bản mới
-    useAutostart.ts        bật/tắt tự chạy cùng máy
-    useSystemStats.ts      đọc CPU/RAM từ Rust
-  widgets/
-    registry.ts            danh sách widget, thêm widget mới ở đây
-    music/ notes/ stream/
+    cockpit.tsx            trạng thái dùng chung (useCockpit)
+    useUpdater.ts, useAutostart.ts, useSystemStats.ts, format.ts, storage.ts
 src-tauri/
-  src/lib.rs               khay hệ thống, plugin, lệnh system_stats
+  src/lib.rs               khay hệ thống, plugin, lệnh system_stats / system_info
   tauri.conf.json          cấu hình cửa sổ, updater
   capabilities/default.json  quyền của giao diện
 .github/workflows/release.yml
 ```
 
-## 6. Thêm một widget mới
+## 6. Mở rộng
 
-1. Tạo `src/widgets/ten-widget/TenWidget.tsx` (xem các widget có sẵn để làm mẫu)
-2. Thêm một dòng vào `src/widgets/registry.ts`
+**Thêm ứng dụng mới vào màn hình trung tâm:**
+1. Tạo `src/apps/ten-app/TenApp.tsx` (lấy các app có sẵn làm mẫu, dùng `useCockpit()` để lấy dữ liệu chung)
+2. Thêm id vào `AppId` và thêm một dòng vào `src/apps/registry.ts`
+
+**Đổi đồng hồ của một chế độ:** sửa `dials` trong `src/modes.ts`.
+
+**Thêm số liệu mới cho đồng hồ:** thêm một mục vào `src/metrics.ts`.
+
+**Thêm chế độ lái mới:** thêm vào `modes` trong `src/modes.ts` và thêm màu ở `[data-mode="..."]` trong `styles.css`.
 
 ## Hành vi cửa sổ
 

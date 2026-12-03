@@ -1,7 +1,7 @@
 import { C, DialFace, DialGlass, Hub, polar } from "./dial";
 
 /** Đồng hồ giờ kim cổ điển. */
-export function ClockGauge({ now, size }: { now: Date; size: number }) {
+export function ClockGauge({ id, now, size }: { id: string; now: Date; size: string }) {
   const h = now.getHours() % 12;
   const m = now.getMinutes();
   const s = now.getSeconds();
@@ -13,9 +13,9 @@ export function ClockGauge({ now, size }: { now: Date; size: number }) {
 
   return (
     <div className="gauge" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 200 200" width={size} height={size} role="img"
+      <svg viewBox="0 0 200 200" width="100%" height="100%" role="img"
         aria-label={`Bây giờ là ${now.toLocaleTimeString("vi-VN")}`}>
-        <DialFace id="clock" />
+        <DialFace id={id} />
         {ticks.map((i) => {
           const a = i * 6 - 90;
           const major = i % 5 === 0;
@@ -42,7 +42,7 @@ export function ClockGauge({ now, size }: { now: Date; size: number }) {
           <path d="M 80 99.4 L 178 99.7 L 178 100.3 L 80 100.6 Z" fill="var(--needle)" />
         </g>
         <Hub />
-        <DialGlass id="clock" />
+        <DialGlass id={id} />
       </svg>
     </div>
   );

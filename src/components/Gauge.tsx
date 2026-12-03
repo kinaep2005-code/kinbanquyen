@@ -14,7 +14,7 @@ type Props = {
   label: string;
   sublabel?: string;
   tickLabel?: (v: number) => string;
-  size: number;
+  size: string; // giá trị CSS, ví dụ "var(--dial-center)"
   children?: ReactNode; // ô hiển thị số bên trong mặt đồng hồ
 };
 
@@ -46,7 +46,7 @@ export function Gauge({
 
   return (
     <div className="gauge" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 200 200" width={size} height={size} role="img" aria-label={`${label} ${Math.round(value)}`}>
+      <svg viewBox="0 0 200 200" width="100%" height="100%" role="img" aria-label={`${label} ${Math.round(value)}`}>
         <DialFace id={id} />
 
         {redlineFrom != null && (

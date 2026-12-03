@@ -5,13 +5,12 @@ import type { UpdaterState } from "../lib/useUpdater";
 type Props = {
   update: UpdaterState;
   onInstall: () => void;
-  onOpenSettings: () => void;
 };
 
 const win = () => getCurrentWindow();
 
 /** Thanh tiêu đề tự vẽ (đã tắt thanh mặc định của hệ điều hành). Kéo ở vùng trống để di chuyển. */
-export function TitleBar({ update, onInstall, onOpenSettings }: Props) {
+export function TitleBar({ update, onInstall }: Props) {
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
@@ -31,14 +30,6 @@ export function TitleBar({ update, onInstall, onOpenSettings }: Props) {
         {update.status === "downloading" && (
           <span className="pill pill-warn">Đang tải {Math.round(update.progress * 100)}%</span>
         )}
-
-        <button className="icon-btn" onClick={onOpenSettings} aria-label="Cài đặt" title="Cài đặt">
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
-            <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-            <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"
-              stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
 
         <div className="win-controls">
           <button className="win-btn" aria-label="Thu nhỏ" onClick={() => isTauri && win().minimize()}>
