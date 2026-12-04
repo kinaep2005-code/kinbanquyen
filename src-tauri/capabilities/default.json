@@ -30,6 +30,17 @@
         }
       ]
     },
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "steam://*"
+        },
+        {
+          "url": "com.epicgames.launcher://*"
+        }
+      ]
+    },
     "opener:allow-reveal-item-in-dir"
   ]
 }

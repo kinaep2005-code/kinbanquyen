@@ -9,10 +9,11 @@ import { MiniPlayer } from "./components/MiniPlayer";
 import { ItemDialog } from "./components/ItemDialog";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { CarPicker } from "./components/CarPicker";
+import { ScanDialog } from "./components/ScanDialog";
 import { Showroom, type Entry } from "./showroom/Showroom";
 import { useLibrary, newId } from "./library/useLibrary";
 import { pickCarFor, useGarage } from "./library/useGarage";
-import type { Category, GarageCar, ItemType, LibraryItem } from "./library/types";
+import type { Category, FoundItem, GarageCar, ItemType, LibraryItem } from "./library/types";
 import { useUpdater } from "./lib/useUpdater";
 import { useAutostart } from "./lib/useAutostart";
 import { useSystemStats } from "./lib/useSystemStats";
@@ -59,6 +60,7 @@ export default function App() {
   const [dialog, setDialog] = useState<{ open: boolean; editing: LibraryItem | null }>({ open: false, editing: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -180,6 +182,38 @@ export default function App() {
     else notify(added.length > 1 ? `Đã thêm ${added.length} xe vào gara` : `Đã thêm ${added[0].name} vào gara`);
   };
 
+  /** Thêm các mục chọn từ màn Quét máy: tự gắn xe, chép ảnh bìa/ảnh nền Steam vào AppData. */
+  const addScanned = async (found: FoundItem[]) => {
+    const now = Date.now();
+    const running = [...lib.items];
+    const copy = async (src: string | null | undefined, id: string) => {
+      if (!src || !isTauri) return undefined;
+      try {
+        return await invoke<string>("save_asset", { kind: "covers", id, src });
+      } catch {
+        return undefined;
+      }
+    };
+    const made: LibraryItem[] = [];
+    for (const [i, f] of found.entries()) {
+      const id = newId();
+      const item: LibraryItem = {
+        id, name: f.name, path: f.path, type: f.kind, addedAt: now + i,
+        car: pickCarFor(garage.cars, running),
+        cover: await copy(f.cover, id),
+        hero: await copy(f.hero, `${id}-hero`),
+      };
+      running.push(item);
+      made.push(item);
+    }
+    await lib.add(...made);
+    setScanOpen(false);
+    setCategory("all");
+    setQuery("");
+    if (made[0]) setSelectedId(made[0].id);
+    notify(`Đã thêm ${made.length} mục vào showroom`);
+  };
+
   const deleteCar = async (car: GarageCar) => {
     await lib.mapAll((it) => (it.car === car.id ? { ...it, car: undefined } : it));
     await garage.remove(car.id);
@@ -187,6 +221,13 @@ export default function App() {
   };
 
   useEffect(() => save("cockpit.category", category), [category]);
+
+  // Lần đầu mở app với thư viện trống: tự mở màn Quét máy
+  useEffect(() => {
+    if (!ready || !isTauri || lib.items.length > 0 || load("cockpit.scanPrompted", false)) return;
+    save("cockpit.scanPrompted", true);
+    setScanOpen(true);
+  }, [ready, lib.items.length]);
   useEffect(() => {
     if (!selItem) setPickerOpen(false);
   }, [selItem]);
@@ -195,7 +236,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (dialog.open || settingsOpen || (pickerOpen && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (dialog.open || settingsOpen || scanOpen || (pickerOpen && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -204,7 +245,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dialog.open, settingsOpen, selIndex, selectIndex, activate, entries.length]);
+  }, [dialog.open, settingsOpen, scanOpen, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -229,7 +270,7 @@ export default function App() {
 
         {ready && (
           <InfoPanel item={selItem} position={`${selIndex + 1} / ${entries.length}`}
-            onLaunch={() => selItem && launchItem(selItem)} onAdd={openAdd}
+            onLaunch={() => selItem && launchItem(selItem)} onAdd={openAdd} onScan={() => setScanOpen(true)}
             onEdit={() => selItem && setDialog({ open: true, editing: selItem })}
             onCover={() => selItem && changeCover(selItem)}
             onCar={() => setPickerOpen(true)}
@@ -252,7 +293,9 @@ export default function App() {
         onImport={importCars}
         onFlip={(c) => garage.update(c.id, { flip: !c.flip })}
         onDelete={deleteCar} />
+      <ScanDialog open={scanOpen} existing={lib.items} onClose={() => setScanOpen(false)} onAdd={addScanned} />
       <ItemDialog open={dialog.open} editing={dialog.editing} cars={garage.cars} suggestedCar={suggestedCar}
+        onScan={() => { setDialog({ open: false, editing: null }); setScanOpen(true); }}
         onClose={() => setDialog({ open: false, editing: null })} onSubmit={submitDialog} />
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} autostart={autostart} updater={updater} />
       <div className={`toast ${toast ? "is-show" : ""}`} role="status">{toast}</div>

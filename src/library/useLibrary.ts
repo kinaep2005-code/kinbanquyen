@@ -1,9 +1,9 @@
 import { useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { isTauri } from "../lib/env";
 import { usePersistedList } from "./persisted";
-import type { LibraryItem } from "./types";
+import { isLauncherUrl, type LibraryItem } from "./types";
 
 export { newId } from "./persisted";
 
@@ -28,7 +28,10 @@ export function useLibrary() {
   const remove = useCallback(
     async (id: string) => {
       await list.remove(id);
-      if (isTauri) invoke("delete_asset", { kind: "covers", id }).catch(() => {});
+      if (isTauri) {
+        invoke("delete_asset", { kind: "covers", id }).catch(() => {});
+        invoke("delete_asset", { kind: "covers", id: `${id}-hero` }).catch(() => {});
+      }
     },
     [list],
   );
@@ -36,13 +39,14 @@ export function useLibrary() {
   /** Mở chương trình. Ném lỗi nếu không mở được (file bị xóa, sai đường dẫn…). */
   const launch = useCallback(
     async (item: LibraryItem) => {
-      if (isTauri) await openPath(item.path);
+      if (isTauri) await (isLauncherUrl(item.path) ? openUrl(item.path) : openPath(item.path));
       await update(item.id, { lastLaunched: Date.now() });
     },
     [update],
   );
 
   const reveal = useCallback(async (item: LibraryItem) => {
+    if (isLauncherUrl(item.path)) throw new Error("mục này mở qua Steam/Epic, không có file riêng");
     if (isTauri) await revealItemInDir(item.path);
   }, []);
 

@@ -215,7 +215,8 @@ export async function loadBackdropTexture(item: LibraryItem): Promise<THREE.Text
   c.width = BACK_W;
   c.height = BACK_H;
   const ctx = c.getContext("2d")!;
-  const img = item.cover ? await loadImage(item.cover) : null;
+  // ưu tiên ảnh ngang lớn (hero của Steam), không có thì dùng ảnh bìa
+  const img = (item.hero ? await loadImage(item.hero) : null) ?? (item.cover ? await loadImage(item.cover) : null);
   if (!img) drawBanner(ctx, item.name, TYPE_LABEL[item.type]);
   else if (img.width / img.height >= 1.3) drawFill(ctx, img, BACK_W, BACK_H, 0.3);
   else {

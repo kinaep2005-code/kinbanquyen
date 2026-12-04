@@ -59,7 +59,7 @@ function useCover(entry: Entry, enabled: boolean) {
   return tex;
 }
 
-const backKey = (e: LibraryItem) => `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`;
+const backKey = (e: LibraryItem) => `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}|${e.hero ?? ""}`;
 const backCache = new Map<string, Promise<THREE.Texture>>();
 function getBackdrop(item: LibraryItem) {
   const key = backKey(item);
@@ -183,10 +183,14 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onSelect,
             <meshStandardMaterial color="#121215" metalness={0.85} roughness={0.32} />
           </mesh>
           {isAdd ? (
-            <mesh position-y={1.35}>
-              <boxGeometry args={[1.0, 1.5, 0.04]} />
-              <meshBasicMaterial map={texture} toneMapped={false} />
-            </mesh>
+            // chỉ tạo thẻ khi đã có ảnh: three.js không tự biên dịch lại vật liệu khi map đổi từ
+            // "không có" sang "có" sau khung hình đầu, nên thẻ sẽ bị trắng trơn
+            texture && (
+              <mesh position-y={1.35}>
+                <boxGeometry args={[1.0, 1.5, 0.04]} />
+                <meshBasicMaterial key={texture.uuid} map={texture} toneMapped={false} />
+              </mesh>
+            )
           ) : (
             <group position-y={PLATFORM_H} scale={CAR_SCALE}>
               {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} /> : <Car color={color} />}

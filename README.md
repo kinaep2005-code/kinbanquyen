@@ -7,7 +7,8 @@ Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường p
 ![Showroom](docs/screenshot-showroom.png)
 
 **Đã có:**
-- Thư viện game / ứng dụng / công cụ: thêm từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
+- **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
+- Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
 - Mỗi mục là một chiếc xe; **rê chuột** để hiện ảnh bìa trên tường sau, **bấm** để chọn (bục xoay, đèn rọi), **nháy đúp / Enter / CHƠI** để mở
 - **Gara xe**: nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab, nhiều file một lúc), mục nào cũng chọn được; thêm mục mới thì app tự gợi ý xe ít được dùng nhất
 - Đèn rọi có luồng sáng chiếu xuống bục, đèn chéo phía trước và đèn viền phía sau; xe giữ nguyên màu gốc
@@ -16,7 +17,7 @@ Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường p
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
-**Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game; tự quét game Steam/Epic.
+**Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game; 
 
 ## Nhập mẫu xe 3D
 
@@ -111,6 +112,7 @@ src/
     SettingsDrawer.tsx, TitleBar.tsx
   lib/                     updater, autostart, số liệu hệ thống, tiện ích
 src-tauri/
+  src/scan.rs              quét Steam / Epic / shortcut (có test)
   src/lib.rs               khay hệ thống, plugin, lệnh system_stats / save_asset
   tauri.conf.json          cấu hình cửa sổ, updater, quyền đọc ảnh bìa
   capabilities/default.json  quyền của giao diện

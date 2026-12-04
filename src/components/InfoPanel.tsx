@@ -7,6 +7,7 @@ type Props = {
   position: string; // "3 / 12"
   onLaunch: () => void;
   onAdd: () => void;
+  onScan: () => void;
   onEdit: () => void;
   onCover: () => void;
   onCar: () => void;
@@ -15,7 +16,7 @@ type Props = {
 };
 
 /** Bảng thông tin góc dưới trái: tên, loại, nút CHƠI và menu thao tác. */
-export function InfoPanel({ item, position, onLaunch, onAdd, onEdit, onCover, onCar, onReveal, onRemove }: Props) {
+export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, onReveal, onRemove }: Props) {
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -39,9 +40,10 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onEdit, onCover, on
       <div className="info" key="add">
         <div className="eyebrow">Thư viện · {position}</div>
         <h1 className="info-name">Thêm game, app<br />hoặc công cụ</h1>
-        <div className="info-meta">Chọn file .exe hoặc shortcut trên máy. Ảnh bìa có thể đổi sau.</div>
+        <div className="info-meta">Quét máy để tìm game Steam, Epic, Riot… và app đã cài, hoặc tự chọn file .exe / shortcut.</div>
         <div className="info-actions">
-          <button className="play-btn" onClick={onAdd}>+ THÊM</button>
+          <button className="play-btn" onClick={onScan}>QUÉT MÁY</button>
+          <button className="btn btn-secondary" onClick={onAdd}>+ CHỌN FILE</button>
         </div>
       </div>
     );

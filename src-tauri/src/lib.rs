@@ -1,3 +1,5 @@
+mod scan;
+
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
@@ -197,6 +199,14 @@ fn delete_asset(app: AppHandle, kind: String, id: String) -> Result<(), String> 
     remove_asset_files(&dir, &safe_id)
 }
 
+/// Quét game/app đã cài (Steam, Epic, shortcut Start Menu/Desktop). Chạy ở luồng riêng cho khỏi đơ giao diện.
+#[tauri::command]
+async fn scan_games() -> Result<Vec<scan::Found>, String> {
+    tauri::async_runtime::spawn_blocking(|| scan::scan(&scan::default_roots()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<String, String> {
     let allowed: &[&str] = match kind.as_str() {
@@ -272,7 +282,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(SysState(Mutex::new(Monitor::new())))
-        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_asset, delete_asset])
+        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_asset, delete_asset, scan_games])
         .setup(|app| {
             // --- Biểu tượng dưới khay hệ thống ---
             let show = MenuItem::with_id(app, "show", "Mở Cockpit", true, None::<&str>)?;

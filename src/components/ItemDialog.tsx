@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "../lib/env";
-import { TYPE_LABEL, type GarageCar, type ItemType, type LibraryItem } from "../library/types";
+import { isLauncherUrl, TYPE_LABEL, type GarageCar, type ItemType, type LibraryItem } from "../library/types";
 import { CAR_COLORS, defaultCarColor } from "../showroom/Car";
 
 type Props = {
@@ -12,13 +12,14 @@ type Props = {
   /** xe gợi ý cho mục mới (xe trong gara ít được dùng nhất) */
   suggestedCar?: string;
   onSubmit: (data: { name: string; path: string; type: ItemType; color?: string; car?: string }) => void;
+  onScan: () => void;
 };
 
 const nameFromPath = (p: string) =>
   (p.split(/[\\/]/).pop() ?? "").replace(/\.(exe|lnk|url|bat|cmd)$/i, "").replace(/[_-]+/g, " ").trim();
 
 /** Hộp thoại thêm / sửa một mục trong thư viện. */
-export function ItemDialog({ open: isOpen, editing, cars, suggestedCar, onClose, onSubmit }: Props) {
+export function ItemDialog({ open: isOpen, editing, cars, suggestedCar, onClose, onSubmit, onScan }: Props) {
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
   const [type, setType] = useState<ItemType>("game");
@@ -62,12 +63,15 @@ export function ItemDialog({ open: isOpen, editing, cars, suggestedCar, onClose,
   return (
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form className="modal" onSubmit={(e) => { e.preventDefault(); if (valid) onSubmit({ name: name.trim(), path: path.trim(), type, color, car: car || undefined }); }}>
-        <h2 className="modal-title">{editing ? "Sửa mục" : "Thêm vào thư viện"}</h2>
+        <div className="modal-title-row">
+          <h2 className="modal-title">{editing ? "Sửa mục" : "Thêm vào thư viện"}</h2>
+          {!editing && <button type="button" className="link-btn" onClick={onScan}>Quét máy tự động →</button>}
+        </div>
 
         <label className="field">
           <span className="field-label">File chương trình</span>
           <div className="field-row">
-            <input value={path} onChange={(e) => setPath(e.target.value)} readOnly={isTauri}
+            <input value={path} onChange={(e) => setPath(e.target.value)} readOnly={isTauri && !isLauncherUrl(path)}
               placeholder="Chưa chọn file" className="input input-path" />
             <button type="button" className="btn" onClick={pick}>Chọn file…</button>
           </div>

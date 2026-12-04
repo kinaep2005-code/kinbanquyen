@@ -451,3 +451,65 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 }
 .select option { background: #141417; }
 .select:focus { outline: none; border-color: var(--accent); }
+
+/* ---------- Quét máy ---------- */
+.modal.scan {
+  width: min(760px, calc(100% - 32px));
+  max-height: calc(100vh - 96px);
+  display: flex; flex-direction: column;
+}
+.scan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.scan-sub { margin: -8px 0 14px; color: var(--text-dim); font-size: 13px; }
+.scan-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.scan-tabs { margin-left: -14px; }
+.scan-search { width: 220px; }
+.scan-list {
+  flex: 1; min-height: 160px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: #0d0d10;
+}
+.scan-row {
+  display: grid; grid-template-columns: 22px 1fr 128px; align-items: center; gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255,255,255,.05);
+}
+.scan-row:last-child { border-bottom: 0; }
+.scan-row.is-on { background: rgba(225,10,30,.07); }
+.scan-row.is-have { opacity: .45; }
+.scan-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.scan-all { grid-template-columns: 22px 1fr; position: sticky; top: 0; z-index: 1; background: #141417; cursor: pointer; }
+.scan-all .scan-name { font-weight: 400; color: var(--text-dim); font-size: 13px; }
+.scan-main {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0;
+  padding: 0; border: 0; background: transparent; text-align: left; color: inherit;
+}
+.scan-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-faint); }
+.badge {
+  padding: 1px 7px; border-radius: 6px;
+  font-family: var(--font-display); font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+  border: 1px solid var(--line-strong); color: var(--text-dim);
+}
+.badge-steam { color: #8fc3ff; border-color: rgba(143,195,255,.35); }
+.badge-epic { color: #e6e6e6; border-color: rgba(255,255,255,.3); }
+.scan-kind { height: 32px; font-size: 13px; }
+.scan-empty { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 48px 16px; color: var(--text-dim); text-align: center; }
+.scan-empty.small { padding: 20px; }
+.scan-empty.is-error { color: #ff6b6b; }
+.scan-actions { align-items: center; }
+.scan-count { margin-right: auto; color: var(--text-dim); font-size: 13px; }
+.spinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--line-strong); border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.info-actions .btn-secondary {
+  height: 48px; padding: 0 22px; border-radius: 12px;
+  font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: .14em;
+  background: rgba(255,255,255,.04); border: 1px solid var(--line-strong); color: var(--text);
+}
+.info-actions .btn-secondary:hover { border-color: var(--text-dim); }
+.modal-title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--accent-hi); font-size: 13px; font-weight: 600; }
+.link-btn:hover { text-decoration: underline; }

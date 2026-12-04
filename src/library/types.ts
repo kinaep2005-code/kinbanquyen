@@ -3,9 +3,10 @@ export type ItemType = "game" | "app" | "tool";
 export type LibraryItem = {
   id: string;
   name: string;
-  path: string; // .exe, .lnk, .url… trên máy
+  path: string; // .exe, .lnk, .url… trên máy, hoặc steam://… / com.epicgames.launcher://…
   type: ItemType;
   cover?: string; // đường dẫn ảnh bìa trong AppData (nếu người dùng chọn)
+  hero?: string; // ảnh ngang lớn cho tường sau (lấy từ Steam khi quét máy)
   color?: string; // màu sơn xe tự dựng (mã hex)
   car?: string; // id xe trong gara; không có = xe tự dựng
   addedAt: number;
@@ -35,3 +36,17 @@ export const CATEGORIES: { id: Category; label: string }[] = [
   { id: "app", label: "Ứng dụng" },
   { id: "tool", label: "Công cụ" },
 ];
+
+/** Một mục tìm thấy khi quét máy (từ lệnh scan_games bên Rust). */
+export type FoundItem = {
+  name: string;
+  path: string;
+  kind: ItemType;
+  source: "steam" | "epic" | "shortcut";
+  cover?: string | null;
+  hero?: string | null;
+  suggested: boolean;
+};
+
+/** Mở qua launcher (steam://, com.epicgames.launcher://) chứ không phải file trên máy. */
+export const isLauncherUrl = (p: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(p);
