@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../lib/env";
+import { useInk } from "../lib/useInk";
 import { TYPE_LABEL, type Category, type FoundItem, type ItemType, type LibraryItem } from "../library/types";
 
 type Props = {
@@ -41,6 +42,7 @@ export function ScanDialog({ open, existing, onClose, onAdd }: Props) {
   const [filter, setFilter] = useState<Category>("all");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
+  const ink = useInk<HTMLDivElement>(`${filter}|${state}|${rows.length}`);
 
   useEffect(() => {
     if (!open) return;
@@ -137,7 +139,8 @@ export function ScanDialog({ open, existing, onClose, onAdd }: Props) {
         {state === "done" && rows.length > 0 && (
           <>
             <div className="scan-tools">
-              <div className="tabs scan-tabs" role="tablist">
+              <div className="tabs scan-tabs has-ink" role="tablist" ref={ink.ref}>
+                <span className="tab-ink" style={ink.style} aria-hidden />
                 {(["all", "game", "app", "tool"] as Category[]).map((c) => (
                   <button key={c} role="tab" aria-selected={filter === c} className={`tab ${filter === c ? "is-active" : ""}`} onClick={() => setFilter(c)}>
                     {c === "all" ? "Tất cả" : TYPE_LABEL[c]} <span className="tab-count">{counts[c]}</span>

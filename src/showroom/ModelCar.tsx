@@ -104,11 +104,18 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   model.position.x -= center.x;
   model.position.z -= center.z;
   model.position.y -= box.min.y;
+  wrap.userData.size = box.getSize(new THREE.Vector3());
   return wrap;
 }
 
 /** Hiện mẫu xe (.glb hoặc .gltf) người dùng nhập; trong lúc tải hoặc nếu lỗi thì hiện xe tự dựng. */
-export function ModelCar({ path, flip, fallbackColor }: { path: string; flip: boolean; fallbackColor: string }) {
+export function ModelCar({ path, flip, fallbackColor, onSize }: {
+  path: string;
+  flip: boolean;
+  fallbackColor: string;
+  /** báo kích thước xe (sau khi chuẩn hóa) để đặt đèn pha, đèn hậu cho đúng chỗ */
+  onSize?: (size: THREE.Vector3 | null) => void;
+}) {
   const [obj, setObj] = useState<THREE.Object3D | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -118,15 +125,20 @@ export function ModelCar({ path, flip, fallbackColor }: { path: string; flip: bo
     loadModel(path)
       .then((gltf) => {
         lightenGlass(gltf.scene);
-        if (alive) setObj(normalize(gltf.scene, flip));
+        if (!alive) return;
+        const o = normalize(gltf.scene, flip);
+        setObj(o);
+        onSize?.(o.userData.size);
       })
       .catch((e) => {
         console.error("Không tải được mẫu xe:", e);
         if (alive) setFailed(true);
+        onSize?.(null);
       });
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, flip]);
 
   if (!obj || failed) return <Car color={fallbackColor} />;

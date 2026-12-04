@@ -10,6 +10,8 @@ Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiệ
 - **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
 - Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
 - Mỗi mục là một chiếc xe; **rê chuột** để rọi đèn và hiện ảnh bìa trên tường sau, **bấm** để chọn và zoom camera vào xe (Esc / bấm ra sàn / lăn chuột để thu lại), **nháy đúp / Enter / CHƠI** để mở
+- **Màn khởi động** khi bấm CHƠI: xe ngừng xoay, quay đầu vào camera, đèn pha chớp rồi bật sáng, xe rung theo tiếng pô, camera hạ thấp đẩy vào đầu xe, viền phim đen trên dưới
+- Chuyển động mượt cho giao diện: vạch chân trượt theo tab, bảng thông tin hiện lần lượt, hộp thoại/bảng bên phải trượt vào, xe mới hiện ra nảy nhẹ
 - **Trước khi chơi**: mỗi game có danh sách bước riêng, chạy trước khi mở game. Ví dụ Forza: mở Hola VPN → nhắc bấm Connect → bấm Xong là vào game. Mở ở menu ⋯ → "Trước khi chơi"
 - **Gara xe**: nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab, nhiều file một lúc), mục nào cũng chọn được; thêm mục mới thì app tự gợi ý xe ít được dùng nhất
 - Đèn rọi chỉ bật khi rê chuột lên xe và lướt theo xe đó: luồng sáng chiếu xuống bục, đèn chéo phía trước, đèn viền phía sau; xe giữ nguyên màu gốc
@@ -108,6 +110,7 @@ src/
     covers.ts              ảnh bìa tự vẽ, nạp ảnh bìa người dùng chọn, ảnh nền tường sau
   showroom/Car.tsx         xe tự dựng bằng code + bảng màu sơn
   showroom/ModelCar.tsx    nạp mẫu xe .glb/.gltf, tự căn kích thước/hướng
+  showroom/CarLights.tsx   đèn pha, đèn hậu, nhịp màn khởi động khi bấm CHƠI
   components/
     TopBar.tsx             danh mục, tìm kiếm, CPU/RAM, nút Thêm, Cài đặt
     CarPicker.tsx          bảng "Đổi xe" bên phải

@@ -125,15 +125,23 @@ export default function App() {
     [dialog.open, dialog.editing],
   );
 
+  // màn khởi động khi bấm CHƠI: đèn xe bật, camera sà vào đầu xe, viền phim đen
+  const [launch, setLaunch] = useState<{ id: string; name: string; at: number; ms: number } | null>(null);
+  const launchTimer = useRef<number | undefined>(undefined);
   const startItem = useCallback(
     async (item: LibraryItem) => {
       // tiếng nổ máy; game thì đợi tiếng nổ máy xong mới thu nhỏ cửa sổ
-      const ms = sfx.engine();
+      const ms = sfx.engine() || 3200;
+      window.clearTimeout(launchTimer.current);
+      setSelectedId(item.id);
+      setLaunch({ id: item.id, name: item.name, at: performance.now(), ms });
+      launchTimer.current = window.setTimeout(() => setLaunch(null), ms + 250);
       try {
-        await lib.launch(item);
-        notify(`Đang mở ${item.name}…`);
+        await lib.launch(item); // màn khởi động đã hiện tên game, không cần thông báo thêm
         if (isTauri && item.type === "game") window.setTimeout(() => getCurrentWindow().minimize(), Math.max(600, ms - 300));
       } catch (e) {
+        window.clearTimeout(launchTimer.current);
+        setLaunch(null);
         sfx.error();
         notify(`Không mở được ${item.name}: ${e}`);
       }
@@ -286,7 +294,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.defaultPrevented || running || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.defaultPrevented || running || launch || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -295,7 +303,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
+  }, [running, launch, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -311,9 +319,19 @@ export default function App() {
     <div className="app">
       <TitleBar update={updater.state} onInstall={updater.install} />
 
-      <div className="stage" onWheel={onWheel}>
-        <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active} />
+      <div className={`stage ${launch ? "is-launching" : ""}`} onWheel={launch ? undefined : onWheel}>
+        <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active}
+          launch={launch && { id: launch.id, at: launch.at }} />
         <div className="vignette" />
+        <div className="letterbox letterbox-top" aria-hidden />
+        <div className="letterbox letterbox-bottom" aria-hidden />
+        {launch && (
+          <div className="launch-hud" key={launch.at} style={{ "--launch-ms": `${launch.ms}ms` } as React.CSSProperties} aria-live="polite">
+            <div className="launch-eyebrow">Khởi động động cơ</div>
+            <div className="launch-name">{launch.name}</div>
+            <div className="launch-bar"><i /></div>
+          </div>
+        )}
 
         <TopBar category={category} counts={counts} onCategory={(c) => { setCategory(c); setSelectedId(""); }}
           query={query} onQuery={setQuery} stats={stats} onAdd={openAdd} onSettings={() => setSettingsOpen(true)} />
@@ -331,7 +349,7 @@ export default function App() {
             onRemove={() => selItem && lib.remove(selItem.id).then(() => { sfx.thud(); notify(`Đã xóa ${selItem.name} khỏi thư viện`); })} />
         )}
 
-        <div className="hint">
+        <div className="hint" key={query && filtered.length === 0 ? "nf" : "hint"}>
           {query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
             : "Rê chuột để rọi đèn · bấm vào xe để zoom (Esc hoặc bấm ra ngoài để thu lại) · nháy đúp hoặc Enter để mở"}

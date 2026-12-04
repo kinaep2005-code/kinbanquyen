@@ -1,6 +1,7 @@
 import { CATEGORIES, type Category } from "../library/types";
 import type { SystemStats } from "../lib/useSystemStats";
 import { GB } from "../lib/format";
+import { useInk } from "../lib/useInk";
 
 type Props = {
   category: Category;
@@ -14,9 +15,11 @@ type Props = {
 };
 
 export function TopBar({ category, counts, onCategory, query, onQuery, stats, onAdd, onSettings }: Props) {
+  const ink = useInk<HTMLElement>(`${category}|${counts.all}|${counts.game}|${counts.app}|${counts.tool}`);
   return (
     <div className="topbar">
-      <nav className="tabs" aria-label="Danh mục">
+      <nav className="tabs has-ink" aria-label="Danh mục" ref={ink.ref}>
+        <span className="tab-ink" style={ink.style} aria-hidden />
         {CATEGORIES.map((c) => (
           <button key={c.id} className={`tab ${c.id === category ? "is-active" : ""}`}
             onClick={() => onCategory(c.id)} aria-pressed={c.id === category}>

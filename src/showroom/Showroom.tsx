@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber"
 import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar } from "./ModelCar";
+import { CarLights, DEFAULT_CAR_SIZE, launchCurve } from "./CarLights";
 import { sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
@@ -17,6 +18,7 @@ const FRONT_Z = -2.5; // vị trí xe đang chọn
 const CZ = FRONT_Z - R; // tâm vòng nằm phía sau → xe hai bên lùi dần vào trong
 const CAR_SCALE = 0.8;
 const CAR_YAW = -0.62; // góc 3/4 nhìn từ đầu xe
+const LAUNCH_YAW = -1.0; // lúc khởi động: quay đầu xe gần thẳng vào camera
 const PLATFORM_R = 2.0;
 const PLATFORM_H = 0.12;
 /* ảnh nền trên tường sau (khung rộng kiểu màn ảnh) */
@@ -126,14 +128,20 @@ type SlotProps = {
   onHover: (on: boolean) => void;
   /** bấm 1 lần: chọn + zoom */
   onPick: () => void;
+  /** đang khởi động xe này (bấm CHƠI): thời điểm bắt đầu (performance.now), null nếu không */
+  launchAt: number | null;
   onActivate: () => void;
 };
 
 /** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm"). */
-function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate }: SlotProps) {
+function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate, launchAt }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
+  const body = useRef<THREE.Group>(null!);
+  const appear = useRef(0);
+  const lights = useRef(0);
+  const [size, setSize] = useState(DEFAULT_CAR_SIZE);
   const isAdd = entry === "add";
   const texture = useCover(entry, isAdd);
   const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
@@ -147,15 +155,44 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
     g.rotation.y = th * 0.5;
     g.visible = Math.abs(rel) < 6.5;
     if (!g.visible) return;
-
-    // xe đang chọn: bục xoay chậm; xe khác: quay về góc 3/4
-    const t = turntable.current;
-    if (selected) t.rotation.y += dt * 0.25;
-    else {
-      const base = CAR_YAW + Math.round((t.rotation.y - CAR_YAW) / (Math.PI * 2)) * Math.PI * 2;
-      t.rotation.y = THREE.MathUtils.damp(t.rotation.y, base, 3, dt);
+    // xe mới hiện ra (đổi danh mục, vừa thêm): nảy nhẹ từ nhỏ lên
+    if (appear.current < 1) {
+      appear.current = Math.min(1, appear.current + dt * 2.6);
+      const a = appear.current;
+      const back = 1 + 2.2 * (a - 1) ** 3 + 1.2 * (a - 1) ** 2; // easeOutBack
+      g.scale.setScalar(Math.max(0.001, back));
     }
-    ring.current.opacity = THREE.MathUtils.damp(ring.current.opacity, selected ? 1 : hovered ? 0.55 : 0.1, 6, dt);
+
+    const t = turntable.current;
+    const b = body.current;
+    if (launchAt !== null) {
+      // khởi động: ngừng xoay, quay đầu xe vào camera, đèn bật, xe rung theo tiếng máy
+      const time = (performance.now() - launchAt) / 1000;
+      const c = launchCurve(time);
+      const base = LAUNCH_YAW + Math.round((t.rotation.y - LAUNCH_YAW) / (Math.PI * 2)) * Math.PI * 2;
+      t.rotation.y = THREE.MathUtils.damp(t.rotation.y, base, 4, dt);
+      lights.current = c.lights;
+      if (b) {
+        const k = c.shake;
+        b.position.y = PLATFORM_H + Math.abs(Math.sin(time * 71)) * 0.012 * k;
+        b.rotation.x = Math.sin(time * 53) * 0.006 * k;
+        b.rotation.z = Math.sin(time * 37 + 1) * 0.004 * k;
+      }
+    } else {
+      // xe đang chọn: bục xoay chậm; xe khác: quay về góc 3/4
+      if (selected) t.rotation.y += dt * 0.25;
+      else {
+        const base = CAR_YAW + Math.round((t.rotation.y - CAR_YAW) / (Math.PI * 2)) * Math.PI * 2;
+        t.rotation.y = THREE.MathUtils.damp(t.rotation.y, base, 3, dt);
+      }
+      lights.current = THREE.MathUtils.damp(lights.current, 0, 2.5, dt);
+      if (b) {
+        b.position.y = PLATFORM_H;
+        b.rotation.x = b.rotation.z = 0;
+      }
+    }
+    const ringTo = launchAt !== null ? 0.75 + 0.25 * Math.sin(performance.now() / 90) : selected ? 1 : hovered ? 0.55 : 0.1;
+    ring.current.opacity = THREE.MathUtils.damp(ring.current.opacity, ringTo, 6, dt);
   });
 
   const over = (e: ThreeEvent<PointerEvent>) => {
@@ -195,8 +232,9 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
               </mesh>
             )
           ) : (
-            <group position-y={PLATFORM_H} scale={CAR_SCALE}>
-              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} /> : <Car color={color} />}
+            <group ref={body} position-y={PLATFORM_H} scale={CAR_SCALE}>
+              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} onSize={(v) => setSize(v ?? DEFAULT_CAR_SIZE)} /> : <Car color={color} />}
+              {(launchAt !== null || selected) && <CarLights size={car ? size : DEFAULT_CAR_SIZE} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
             </group>
           )}
         </group>
@@ -216,14 +254,20 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
 
 type SceneProps = Omit<Props, "active">;
 
+const ENV_NORMAL = 1.25;
+
 /** Toàn bộ cảnh: phòng, đèn đi theo xe đang rê chuột, vòng xe, camera (có zoom). */
-function Scene({ entries, cars, selected, onSelect, onActivate }: SceneProps) {
+function Scene({ entries, cars, selected, onSelect, onActivate, launch }: SceneProps) {
   const offset = useRef(selected);
   const [hover, setHover] = useState<number | null>(null);
   const [zoom, setZoom] = useState(false);
   const clearTimer = useRef<number | undefined>(undefined);
+  const scene = useThree((s) => s.scene);
+  const launchIndex = launch ? entries.findIndex((e) => e !== "add" && e.id === launch.id) : -1;
   useFrame((_, dt) => {
     offset.current = THREE.MathUtils.damp(offset.current, selected, 5, dt);
+    // khởi động: phòng tối bớt cho đèn xe nổi lên
+    scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, launchIndex >= 0 ? 0.45 : ENV_NORMAL, 3, dt);
   });
   useEffect(() => () => window.clearTimeout(clearTimer.current), []);
 
@@ -261,7 +305,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate }: SceneProps) {
   };
 
   // đèn rọi: xe đang rê chuột; đang zoom thì luôn sáng xe đang chọn
-  const lit = hover !== null && entries[hover] !== "add" ? hover : zoom ? selected : null;
+  const lit = launchIndex >= 0 ? launchIndex : hover !== null && entries[hover] !== "add" ? hover : zoom ? selected : null;
   // nền sau: game đang rê chuột, không rê thì game đang chọn
   const shown = entries[hover ?? selected] ?? entries[selected];
   return (
@@ -272,9 +316,9 @@ function Scene({ entries, cars, selected, onSelect, onActivate }: SceneProps) {
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} index={i} offset={offset} selected={i === selected}
           hovered={i === hover} onHover={(on) => hoverSlot(i, on)}
-          onPick={() => pick(i)} onActivate={() => onActivate(i)} />
+          onPick={() => pick(i)} onActivate={() => onActivate(i)} launchAt={i === launchIndex && launch ? launch.at : null} />
       ))}
-      <CameraRig zoom={zoom} />
+      <CameraRig zoom={zoom} launchAt={launchIndex >= 0 && launch ? launch.at : null} />
     </>
   );
 }
@@ -336,18 +380,38 @@ function LightRig({ offset, index }: { offset: React.RefObject<number>; index: n
 }
 
 /** Camera nghiêng nhẹ theo chuột; khi zoom thì sà xuống gần xe đang chọn. */
-function CameraRig({ zoom }: { zoom: boolean }) {
+function CameraRig({ zoom, launchAt }: { zoom: boolean; launchAt: number | null }) {
   const { camera, pointer } = useThree();
   const look = useMemo(() => new THREE.Vector3(0, 1.0, FRONT_Z), []);
   const want = useMemo(() => new THREE.Vector3(), []);
+  const base = useMemo(() => new THREE.Vector3().copy(camera.position), [camera]);
   useFrame((_, dt) => {
-    const speed = 3.2;
-    if (zoom) want.set(1.7 + pointer.x * 0.6, 1.35 + pointer.y * 0.15, FRONT_Z + 4.6);
+    let speed = 3.2;
+    let lookY = zoom ? 0.72 : 1.0;
+    let lookX = 0;
+    let shake = 0;
+    if (launchAt !== null) {
+      // khởi động: hạ thấp camera trước đầu xe rồi đẩy chậm vào gần
+      const t = (performance.now() - launchAt) / 1000;
+      const e = 1 - Math.pow(1 - Math.min(t / 3.8, 1), 3);
+      want.set(THREE.MathUtils.lerp(2.9, 2.0, e), THREE.MathUtils.lerp(0.95, 0.68, e), FRONT_Z + THREE.MathUtils.lerp(5.6, 4.2, e));
+      lookY = 0.52;
+      lookX = 0.15;
+      speed = 2.6;
+      shake = launchCurve(t).shake;
+    } else if (zoom) want.set(1.7 + pointer.x * 0.6, 1.35 + pointer.y * 0.15, FRONT_Z + 4.6);
     else want.set(pointer.x * 0.4, 2.1 + pointer.y * 0.15, FRONT_Z + 8.3);
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, want.x, speed, dt);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, want.y, speed, dt);
-    camera.position.z = THREE.MathUtils.damp(camera.position.z, want.z, speed, dt);
-    look.y = THREE.MathUtils.damp(look.y, zoom ? 0.72 : 1.0, speed, dt);
+    base.x = THREE.MathUtils.damp(base.x, want.x, speed, dt);
+    base.y = THREE.MathUtils.damp(base.y, want.y, speed, dt);
+    base.z = THREE.MathUtils.damp(base.z, want.z, speed, dt);
+    look.x = THREE.MathUtils.damp(look.x, lookX, speed, dt);
+    look.y = THREE.MathUtils.damp(look.y, lookY, speed, dt);
+    camera.position.copy(base);
+    if (shake > 0) {
+      const n = performance.now() / 1000;
+      camera.position.x += Math.sin(n * 63) * 0.012 * shake;
+      camera.position.y += Math.sin(n * 89 + 2) * 0.01 * shake;
+    }
     camera.lookAt(look);
   });
   return null;
@@ -548,6 +612,8 @@ type Props = {
   onActivate: (i: number) => void;
   /** false khi cửa sổ ẩn/mất focus (đang chơi game) → ngừng vẽ để không tốn GPU */
   active: boolean;
+  /** đang khởi động (vừa bấm CHƠI): id mục và thời điểm bắt đầu */
+  launch: { id: string; at: number } | null;
 };
 
 export function Showroom({ active, ...rest }: Props) {
