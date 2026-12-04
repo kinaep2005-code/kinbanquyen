@@ -5,7 +5,7 @@ import { isTauri } from "../lib/env";
 import type { UpdaterState } from "../lib/useUpdater";
 import { invoke } from "@tauri-apps/api/core";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
-import { getSfxSettings, setSfxSettings, sfx } from "../lib/sfx";
+import { ENGINE_SOUNDS, getSfxSettings, setSfxSettings, sfx, type EngineSound } from "../lib/sfx";
 
 type Props = {
   open: boolean;
@@ -41,17 +41,18 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
     if (typeof p !== "string") return;
     try {
       const dest = await invoke<string>("save_asset", { kind: "sounds", id: "engine", src: p });
-      updateFx({ engineFile: dest });
+      updateFx({ engineFile: dest, engineSound: "file" });
       setSoundMsg("Đã đổi tiếng nổ máy");
       window.setTimeout(() => sfx.engine(), 400); // đợi giải mã xong rồi phát thử
     } catch (e) {
       setSoundMsg(`Không dùng được file này: ${e}`);
     }
   };
-  const resetEngine = () => {
-    updateFx({ engineFile: null });
-    if (isTauri) invoke("delete_asset", { kind: "sounds", id: "engine" }).catch(() => {});
-    setSoundMsg("Đã dùng lại tiếng tự tạo");
+  const pickSound = (id: EngineSound) => {
+    if (id === "file" && !fx.engineFile) return void chooseEngine();
+    updateFx({ engineSound: id });
+    setSoundMsg("");
+    window.setTimeout(() => sfx.engine(), 150);
   };
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
           <div className="setting-row">
             <div>
               <div className="setting-title">Âm thanh hiệu ứng</div>
-              <div className="setting-desc">Tiếng nổ máy khi bấm CHƠI, tiếng bấm nút, lướt xe…</div>
+              <div className="setting-desc">Nổ máy khi bấm CHƠI, rồ ga khi bấm vào xe, tiếng bấm nút, lướt xe…</div>
             </div>
             <button role="switch" aria-checked={fx.enabled} aria-label="Bật âm thanh hiệu ứng"
               className={`switch ${fx.enabled ? "is-on" : ""}`} onClick={() => updateFx({ enabled: !fx.enabled })}>
@@ -100,10 +101,13 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
               aria-label="Âm lượng hiệu ứng" onChange={(e) => updateFx({ volume: Number(e.target.value) })} />
             <button className="btn" data-sfx="off" disabled={!fx.enabled} onClick={() => sfx.engine()}>Nghe thử tiếng nổ máy</button>
           </div>
-          <div className="setting-desc">Tiếng nổ máy: <b>{fx.engineFile ? "file riêng của bạn" : "tự tạo"}</b></div>
-          <div className="setting-actions">
-            <button className="btn" onClick={chooseEngine}>Chọn file tiếng…</button>
-            {fx.engineFile && <button className="btn" onClick={resetEngine}>Dùng lại tiếng tự tạo</button>}
+          <div className="setting-desc" style={{ marginTop: 8 }}>Tiếng nổ máy khi bấm CHƠI</div>
+          <div className="setting-actions setting-fx" style={{ marginTop: 0 }}>
+            <select className="select" style={{ flex: 1 }} aria-label="Tiếng nổ máy" value={fx.engineSound} disabled={!fx.enabled}
+              onChange={(e) => pickSound(e.target.value as EngineSound)}>
+              {ENGINE_SOUNDS.map((s) => <option key={s.id} value={s.id}>{s.id === "file" && !fx.engineFile ? "Chọn file riêng…" : s.label}</option>)}
+            </select>
+            <button className="btn" onClick={chooseEngine} disabled={!fx.enabled}>Chọn file…</button>
           </div>
           {soundMsg && <div className="setting-status">{soundMsg}</div>}
         </section>

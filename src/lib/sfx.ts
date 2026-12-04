@@ -1,32 +1,48 @@
 /**
- * Âm thanh hiệu ứng, tự tổng hợp bằng Web Audio (không dùng file âm thanh nào, không dính bản quyền).
+ * Âm thanh hiệu ứng, tự tổng hợp bằng Web Audio. Riêng tiếng pô là đoạn thu BMW M4 thật (public/sounds):
+ * nổ máy khi bấm CHƠI (đổi được trong Cài đặt), rồ ga khi bấm vào xe.
  * Trình duyệt chỉ cho phát tiếng sau lần bấm chuột đầu tiên, nên hover trước đó sẽ im lặng.
  */
 import { load, save } from "./storage";
 import { toUrl } from "../library/covers";
 
+export type EngineSound = "m4" | "synth" | "file";
+export const ENGINE_SOUNDS: { id: EngineSound; label: string }[] = [
+  { id: "m4", label: "BMW M4 · nổ máy" },
+  { id: "synth", label: "Tự tạo bằng code" },
+  { id: "file", label: "File riêng của bạn" },
+];
+const M4_START = "/sounds/m4-no-may.mp3"; // bấm CHƠI
+const M4_REV = "/sounds/m4-ro-ga.mp3"; // bấm vào xe (zoom)
+
+const storedEngine = load<string>("cockpit.engineSound", "m4");
 const settings = {
   enabled: load<boolean>("cockpit.sfx", true),
   volume: load<number>("cockpit.sfxVol", 0.7),
-  /** file tiếng nổ máy riêng (đã chép vào AppData/sounds); không có = tiếng tự tạo */
+  /** tiếng khi bấm CHƠI: tiếng M4 thu thật, tiếng tự tạo bằng code, hoặc file riêng */
+  engineSound: (ENGINE_SOUNDS.some((e) => e.id === storedEngine) ? storedEngine : "m4") as EngineSound,
+  /** file tiếng nổ máy riêng (đã chép vào AppData/sounds) */
   engineFile: load<string | null>("cockpit.engineFile", null),
 };
 
-/** Tiếng nổ máy từ file: giải mã một lần, giữ trong bộ nhớ. */
-let engineBuf: { path: string; buf: AudioBuffer } | null = null;
-let engineLoading: string | null = null;
-function loadEngineFile(c: AudioContext) {
-  const path = settings.engineFile;
-  if (!path || engineBuf?.path === path || engineLoading === path) return;
-  engineLoading = path;
+/** đường dẫn file của tiếng nổ máy đang chọn; null = tiếng tự tạo */
+function enginePath(): string | null {
+  if (settings.engineSound === "file") return settings.engineFile;
+  return settings.engineSound === "m4" ? M4_START : null;
+}
+
+/** File âm thanh: giải mã một lần, giữ trong bộ nhớ. */
+const clips = new Map<string, AudioBuffer>();
+const loading = new Set<string>();
+function loadClip(c: AudioContext, path: string | null) {
+  if (!path || clips.has(path) || loading.has(path)) return;
+  loading.add(path);
   fetch(toUrl(path))
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
     .then((data) => c.decodeAudioData(data))
-    .then((buf) => {
-      if (settings.engineFile === path) engineBuf = { path, buf };
-    })
-    .catch((e) => console.warn("Không nạp được tiếng nổ máy", e))
-    .finally(() => engineLoading === path && (engineLoading = null));
+    .then((buf) => void clips.set(path, buf))
+    .catch((e) => console.warn("Không nạp được file âm thanh", path, e))
+    .finally(() => loading.delete(path));
 }
 
 let ctx: AudioContext | null = null;
@@ -53,7 +69,8 @@ function ac(): AudioContext | null {
   }
   if (ctx.state === "suspended") ctx.resume().catch(() => {});
   master.gain.value = settings.volume;
-  loadEngineFile(ctx);
+  loadClip(ctx, enginePath());
+  loadClip(ctx, M4_REV);
   return ctx;
 }
 
@@ -70,14 +87,26 @@ export function setSfxSettings(next: Partial<typeof settings>) {
   Object.assign(settings, next);
   save("cockpit.sfx", settings.enabled);
   save("cockpit.sfxVol", settings.volume);
+  save("cockpit.engineSound", settings.engineSound);
   save("cockpit.engineFile", settings.engineFile);
-  if (!settings.engineFile) engineBuf = null;
-  else if (ctx) loadEngineFile(ctx);
+  if (ctx) loadClip(ctx, enginePath());
   if (ctx && master) master.gain.value = settings.volume;
 }
 
-/** Phát file tiếng nổ máy (tối đa 8 giây, mờ dần ở cuối). Trả về thời gian (ms). */
-function playEngineFile(c: AudioContext, buf: AudioBuffer): number {
+/**
+ * Phát một file âm thanh (tối đa 8 giây, mờ dần ở cuối), hạ nhỏ nhạc trong lúc phát. Chưa giải mã xong
+ * (vừa mở app) thì phát thẳng bằng thẻ audio. Trả về thời gian (ms) và hàm dừng.
+ */
+function playClip(c: AudioContext, path: string, guess: number): { ms: number; stop: () => void } {
+  const buf = clips.get(path);
+  if (!buf) {
+    loadClip(c, path);
+    const a = new Audio(toUrl(path));
+    a.volume = Math.min(1, settings.volume);
+    a.play().catch(() => {});
+    window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: guess + 300 }));
+    return { ms: guess, stop: () => a.pause() };
+  }
   const dur = Math.min(buf.duration, 8);
   window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: dur * 1000 + 300 }));
   const t = c.currentTime + 0.02;
@@ -90,8 +119,18 @@ function playEngineFile(c: AudioContext, buf: AudioBuffer): number {
   src.connect(g).connect(master);
   src.start(t);
   src.stop(t + dur + 0.05);
-  return dur * 1000;
+  return {
+    ms: dur * 1000,
+    stop: () => {
+      const n = c.currentTime;
+      g.gain.cancelScheduledValues(n);
+      g.gain.setValueAtTime(g.gain.value, n);
+      g.gain.linearRampToValueAtTime(0, n + 0.12);
+      src.stop(n + 0.15);
+    },
+  };
 }
+let revPlaying: { stop: () => void } | null = null;
 
 /* ---------- khối dựng ---------- */
 
@@ -213,10 +252,20 @@ export const sfx = {
    * hạ về ~1.100 vòng → rồ ga một phát (turbo hú) → nhả ga: van xả turbo "pssh" + nổ pô lách tách →
    * nổ không tải êm. Dài ~3,3 giây. Trả về thời gian (ms) để người gọi biết khi nào xong.
    */
+  /** Rồ ga (tiếng pô M4 thu thật) khi bấm vào xe để zoom. Bấm liên tục thì ngắt tiếng cũ. */
+  rev() {
+    const c = ac();
+    if (!c) return;
+    revPlaying?.stop();
+    revPlaying = playClip(c, M4_REV, 3200);
+  },
   engine(): number {
     const c = ac();
     if (!c) return 0;
-    if (settings.engineFile && engineBuf?.path === settings.engineFile) return playEngineFile(c, engineBuf.buf);
+    const path = enginePath();
+    revPlaying?.stop();
+    revPlaying = null;
+    if (path) return playClip(c, path, 3800).ms;
     window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: 3600 }));
     const t0 = c.currentTime + 0.03;
     const at = (o: AudioParam, pts: [number, number][], base: number) =>

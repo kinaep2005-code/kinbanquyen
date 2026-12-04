@@ -255,6 +255,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate }: SceneProps) {
       else onSelect(i);
       return;
     }
+    if (i !== selected || !zoom) sfx.rev(); // rồ ga khi zoom vào xe
     if (i !== selected) onSelect(i);
     setZoom(true);
   };
