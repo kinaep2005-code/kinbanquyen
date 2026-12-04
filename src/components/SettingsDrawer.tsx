@@ -3,6 +3,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { exit } from "@tauri-apps/plugin-process";
 import { isTauri } from "../lib/env";
 import type { UpdaterState } from "../lib/useUpdater";
+import { invoke } from "@tauri-apps/api/core";
+import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { getSfxSettings, setSfxSettings, sfx } from "../lib/sfx";
 
 type Props = {
@@ -29,6 +31,27 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
   const updateFx = (next: Partial<typeof fx>) => {
     setSfxSettings(next);
     setFx(getSfxSettings());
+  };
+
+  const [soundMsg, setSoundMsg] = useState("");
+  const chooseEngine = async () => {
+    if (!isTauri) return setSoundMsg("Chỉ chọn được trong app");
+    const p = await pickFile({ multiple: false, directory: false, title: "Chọn file tiếng nổ máy",
+      filters: [{ name: "Âm thanh", extensions: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "webm"] }] });
+    if (typeof p !== "string") return;
+    try {
+      const dest = await invoke<string>("save_asset", { kind: "sounds", id: "engine", src: p });
+      updateFx({ engineFile: dest });
+      setSoundMsg("Đã đổi tiếng nổ máy");
+      window.setTimeout(() => sfx.engine(), 400); // đợi giải mã xong rồi phát thử
+    } catch (e) {
+      setSoundMsg(`Không dùng được file này: ${e}`);
+    }
+  };
+  const resetEngine = () => {
+    updateFx({ engineFile: null });
+    if (isTauri) invoke("delete_asset", { kind: "sounds", id: "engine" }).catch(() => {});
+    setSoundMsg("Đã dùng lại tiếng tự tạo");
   };
 
   useEffect(() => {
@@ -77,6 +100,12 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
               aria-label="Âm lượng hiệu ứng" onChange={(e) => updateFx({ volume: Number(e.target.value) })} />
             <button className="btn" data-sfx="off" disabled={!fx.enabled} onClick={() => sfx.engine()}>Nghe thử tiếng nổ máy</button>
           </div>
+          <div className="setting-desc">Tiếng nổ máy: <b>{fx.engineFile ? "file riêng của bạn" : "tự tạo"}</b></div>
+          <div className="setting-actions">
+            <button className="btn" onClick={chooseEngine}>Chọn file tiếng…</button>
+            {fx.engineFile && <button className="btn" onClick={resetEngine}>Dùng lại tiếng tự tạo</button>}
+          </div>
+          {soundMsg && <div className="setting-status">{soundMsg}</div>}
         </section>
 
         <section className="setting setting-col">

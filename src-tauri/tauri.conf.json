@@ -29,7 +29,8 @@
         "enable": true,
         "scope": [
           "$APPDATA/covers/**",
-          "$APPDATA/models/**"
+          "$APPDATA/models/**",
+          "$APPDATA/sounds/**"
         ]
       }
     }

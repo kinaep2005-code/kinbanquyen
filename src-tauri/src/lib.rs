@@ -192,7 +192,7 @@ fn remove_asset_files(dir: &Path, safe_id: &str) -> Result<(), String> {
 /// Xóa ảnh bìa hoặc mẫu xe đã chép vào AppData (khi xóa xe khỏi gara, xóa mục khỏi thư viện).
 #[tauri::command]
 fn delete_asset(app: AppHandle, kind: String, id: String) -> Result<(), String> {
-    if kind != "covers" && kind != "models" {
+    if !["covers", "models", "sounds"].contains(&kind.as_str()) {
         return Err("Loại file không hợp lệ".into());
     }
     let safe_id = safe_asset_id(&id)?;
@@ -259,6 +259,7 @@ fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<S
     let allowed: &[&str] = match kind.as_str() {
         "covers" => &["png", "jpg", "jpeg", "webp"],
         "models" => &["glb", "zip"],
+        "sounds" => &["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "webm"],
         _ => return Err("Loại file không hợp lệ".into()),
     };
     let safe_id = safe_asset_id(&id)?;

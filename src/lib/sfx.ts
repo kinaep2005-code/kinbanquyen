@@ -3,11 +3,31 @@
  * Trình duyệt chỉ cho phát tiếng sau lần bấm chuột đầu tiên, nên hover trước đó sẽ im lặng.
  */
 import { load, save } from "./storage";
+import { toUrl } from "../library/covers";
 
 const settings = {
   enabled: load<boolean>("cockpit.sfx", true),
   volume: load<number>("cockpit.sfxVol", 0.7),
+  /** file tiếng nổ máy riêng (đã chép vào AppData/sounds); không có = tiếng tự tạo */
+  engineFile: load<string | null>("cockpit.engineFile", null),
 };
+
+/** Tiếng nổ máy từ file: giải mã một lần, giữ trong bộ nhớ. */
+let engineBuf: { path: string; buf: AudioBuffer } | null = null;
+let engineLoading: string | null = null;
+function loadEngineFile(c: AudioContext) {
+  const path = settings.engineFile;
+  if (!path || engineBuf?.path === path || engineLoading === path) return;
+  engineLoading = path;
+  fetch(toUrl(path))
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+    .then((data) => c.decodeAudioData(data))
+    .then((buf) => {
+      if (settings.engineFile === path) engineBuf = { path, buf };
+    })
+    .catch((e) => console.warn("Không nạp được tiếng nổ máy", e))
+    .finally(() => engineLoading === path && (engineLoading = null));
+}
 
 let ctx: AudioContext | null = null;
 let master: GainNode;
@@ -33,6 +53,7 @@ function ac(): AudioContext | null {
   }
   if (ctx.state === "suspended") ctx.resume().catch(() => {});
   master.gain.value = settings.volume;
+  loadEngineFile(ctx);
   return ctx;
 }
 
@@ -49,7 +70,27 @@ export function setSfxSettings(next: Partial<typeof settings>) {
   Object.assign(settings, next);
   save("cockpit.sfx", settings.enabled);
   save("cockpit.sfxVol", settings.volume);
+  save("cockpit.engineFile", settings.engineFile);
+  if (!settings.engineFile) engineBuf = null;
+  else if (ctx) loadEngineFile(ctx);
   if (ctx && master) master.gain.value = settings.volume;
+}
+
+/** Phát file tiếng nổ máy (tối đa 8 giây, mờ dần ở cuối). Trả về thời gian (ms). */
+function playEngineFile(c: AudioContext, buf: AudioBuffer): number {
+  const dur = Math.min(buf.duration, 8);
+  window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: dur * 1000 + 300 }));
+  const t = c.currentTime + 0.02;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const g = c.createGain();
+  g.gain.setValueAtTime(1, t);
+  g.gain.setValueAtTime(1, t + Math.max(0, dur - 0.35));
+  g.gain.linearRampToValueAtTime(0, t + dur);
+  src.connect(g).connect(master);
+  src.start(t);
+  src.stop(t + dur + 0.05);
+  return dur * 1000;
 }
 
 /* ---------- khối dựng ---------- */
@@ -175,6 +216,7 @@ export const sfx = {
   engine(): number {
     const c = ac();
     if (!c) return 0;
+    if (settings.engineFile && engineBuf?.path === settings.engineFile) return playEngineFile(c, engineBuf.buf);
     window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: 3600 }));
     const t0 = c.currentTime + 0.03;
     const at = (o: AudioParam, pts: [number, number][], base: number) =>
