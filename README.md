@@ -3,6 +3,8 @@
 Bảng điều khiển cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + TypeScript**.
 Giao diện lấy cảm hứng từ khoang lái xe thể thao.
 
+![Chế độ COMFORT](docs/screenshot-comfort.png)
+
 **Giai đoạn 1 (đã xong):**
 - Bố cục khoang lái: **taplo** (3 đồng hồ kim) ở trên, **màn hình trung tâm** ở dưới với cột ứng dụng và **núm xoay chọn chế độ lái**
 - 3 chế độ lái: **COMFORT** (làm việc, nghe nhạc) · **SPORT** (chơi game, theo dõi hiệu năng) · **LIVE** (livestream). Mỗi chế độ đổi đồng hồ hiển thị gì, mở ứng dụng nào và màu nhấn
@@ -33,35 +35,31 @@ npm run tauri dev
 Sửa file trong `src/` thì giao diện đổi ngay, không cần build lại.
 Chỉ muốn chỉnh giao diện trên trình duyệt (dữ liệu giả): `npm run dev` rồi mở http://localhost:1420
 
-## 3. Thiết lập tự cập nhật (làm một lần, trước khi cài bản đầu tiên)
+## 3. Thiết lập tự cập nhật
 
-**a) Tạo khóa ký.** Khóa này dùng để app chỉ nhận bản cập nhật do chính bạn phát hành.
+Đã cấu hình sẵn trong `src-tauri/tauri.conf.json`: khóa công khai (`pubkey`) và đường dẫn kiểm tra bản mới
+(`https://github.com/kinaep2005-code/kinbanquyen/releases/latest/download/latest.json`).
 
-```bash
-npm run tauri signer generate -- -w ~/.tauri/cockpit.key
-```
+Chỉ còn một việc làm trên trình duyệt: thêm **khóa bí mật** vào GitHub
+(repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**):
 
-Lệnh này tạo ra 2 file: `cockpit.key` (khóa bí mật, **cất kỹ, không commit, mất là không phát hành cập nhật được nữa**) và `cockpit.key.pub` (khóa công khai).
+- Name: `TAURI_SIGNING_PRIVATE_KEY`
+- Secret: toàn bộ nội dung file `cockpit.key` (file sao lưu được gửi riêng, **không bao giờ commit vào repo**)
 
-**b) Sửa `src-tauri/tauri.conf.json`:**
-- `plugins.updater.pubkey` → dán **nội dung** file `cockpit.key.pub`
-- `plugins.updater.endpoints` → thay `TEN_GITHUB/TEN_REPO` bằng repo của bạn
+Khóa không có mật khẩu nên không cần tạo `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
-**c) Thêm secrets vào repo GitHub** (Settings → Secrets and variables → Actions):
-- `TAURI_SIGNING_PRIVATE_KEY` = nội dung file `cockpit.key`
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = mật khẩu bạn đặt ở bước a (để trống nếu không đặt)
+> Cất file `cockpit.key` ở nơi an toàn (Google Drive cá nhân, USB). Mất khóa thì không phát hành bản cập nhật được nữa,
+> phải tạo khóa mới và cài lại app bằng tay một lần.
+> Repo phải để **public** thì app mới tải được `latest.json`.
 
-> Repo phải để **public** thì app mới tải được `latest.json`. Nếu muốn giữ code riêng tư, tạo thêm một repo public chỉ để chứa bản phát hành.
-
-**d) Phát hành bản đầu tiên:**
+**Phát hành bản đầu tiên:** vào tab **Actions** → **Release** → **Run workflow**, hoặc đẩy một tag:
 
 ```bash
-git push
-npm version patch      # 0.1.0 → 0.1.1, tự tạo tag v0.1.1
-git push --follow-tags
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
-GitHub Actions sẽ build trong khoảng 10 phút. Vào tab **Releases**, tải file `.exe` (hoặc `.msi`) về và cài. Đây là **lần cài tay duy nhất**.
+Khoảng 10–15 phút sau, vào tab **Releases**, tải file `.exe` (hoặc `.msi`) về và cài. Đây là **lần cài tay duy nhất**.
 
 ## 4. Từ đó về sau, mỗi lần cập nhật
 

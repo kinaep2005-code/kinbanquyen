@@ -5,3 +5,4 @@ src-tauri/gen/schemas
 *.key
 *.key.pub
 .DS_Store
+*.zip
