@@ -36,13 +36,18 @@ export function useLibrary() {
     [list],
   );
 
+  /** Mở một file/app/link (dùng cho cả các bước "Trước khi chơi"). */
+  const openTarget = useCallback(async (path: string) => {
+    if (isTauri) await (isLauncherUrl(path) ? openUrl(path) : openPath(path));
+  }, []);
+
   /** Mở chương trình. Ném lỗi nếu không mở được (file bị xóa, sai đường dẫn…). */
   const launch = useCallback(
     async (item: LibraryItem) => {
-      if (isTauri) await (isLauncherUrl(item.path) ? openUrl(item.path) : openPath(item.path));
+      await openTarget(item.path);
       await update(item.id, { lastLaunched: Date.now() });
     },
-    [update],
+    [update, openTarget],
   );
 
   const reveal = useCallback(async (item: LibraryItem) => {
@@ -50,5 +55,5 @@ export function useLibrary() {
     if (isTauri) await revealItemInDir(item.path);
   }, []);
 
-  return { items: list.items, ready: list.ready, add: list.add, update, mapAll: list.mapAll, remove, launch, reveal };
+  return { items: list.items, ready: list.ready, add: list.add, update, mapAll: list.mapAll, remove, launch, openTarget, reveal };
 }

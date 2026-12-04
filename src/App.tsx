@@ -12,6 +12,8 @@ import { CarPicker } from "./components/CarPicker";
 import { ScanDialog } from "./components/ScanDialog";
 import { MusicPanel } from "./components/MusicPanel";
 import { AccountsPanel } from "./components/AccountsPanel";
+import { PrepPanel } from "./components/PrepPanel";
+import { PrepRunner } from "./components/PrepRunner";
 import { useMusic } from "./music/useMusic";
 import { useAccounts } from "./library/useAccounts";
 import { sfx, unlockAudio } from "./lib/sfx";
@@ -65,7 +67,8 @@ export default function App() {
   const [dialog, setDialog] = useState<{ open: boolean; editing: LibraryItem | null }>({ open: false, editing: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** bảng bên phải đang mở (chỉ một bảng một lúc) */
-  const [panel, setPanel] = useState<null | "cars" | "music" | "accounts">(null);
+  const [panel, setPanel] = useState<null | "cars" | "music" | "accounts" | "prep">(null);
+  const [running, setRunning] = useState<LibraryItem | null>(null);
   const pickerOpen = panel === "cars";
   const closePanel = useCallback(() => setPanel(null), []);
   const [scanOpen, setScanOpen] = useState(false);
@@ -122,7 +125,7 @@ export default function App() {
     [dialog.open, dialog.editing],
   );
 
-  const launchItem = useCallback(
+  const startItem = useCallback(
     async (item: LibraryItem) => {
       // tiếng nổ máy; game thì đợi tiếng nổ máy xong mới thu nhỏ cửa sổ
       const ms = sfx.engine();
@@ -136,6 +139,16 @@ export default function App() {
       }
     },
     [lib, notify],
+  );
+  // có bước "Trước khi chơi" thì chạy các bước đó trước, xong mới nổ máy và mở game
+  const launchItem = useCallback(
+    (item: LibraryItem) => {
+      if (item.prep?.length) {
+        setPanel(null);
+        setRunning(item);
+      } else startItem(item);
+    },
+    [startItem],
   );
 
   const activate = useCallback(
@@ -264,7 +277,7 @@ export default function App() {
     if (firstSel.current) return void (firstSel.current = false);
     sfx.whoosh();
   }, [selIndex]);
-  const anyOpen = !!panel || dialog.open || scanOpen || settingsOpen;
+  const anyOpen = !!panel || !!running || dialog.open || scanOpen || settingsOpen;
   useEffect(() => {
     if (anyOpen) sfx.open();
   }, [anyOpen, panel]);
@@ -273,7 +286,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (dialog.open || settingsOpen || scanOpen || panel === "accounts" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.defaultPrevented || running || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -282,7 +295,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
+  }, [running, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -313,6 +326,7 @@ export default function App() {
             onCar={() => setPanel("cars")}
             accountCount={selItem && isRiotGame(selItem) ? accounts.accounts.length : null}
             onAccounts={() => setPanel("accounts")}
+            onPrep={() => setPanel("prep")}
             onReveal={() => selItem && lib.reveal(selItem).catch((e) => notify(`Không mở được thư mục: ${e}`))}
             onRemove={() => selItem && lib.remove(selItem.id).then(() => { sfx.thud(); notify(`Đã xóa ${selItem.name} khỏi thư viện`); })} />
         )}
@@ -320,13 +334,18 @@ export default function App() {
         <div className="hint">
           {query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
-            : "Rê chuột lên xe để xem · bấm để chọn · nháy đúp hoặc Enter để mở"}
+            : "Rê chuột để rọi đèn · bấm vào xe để zoom (Esc hoặc bấm ra ngoài để thu lại) · nháy đúp hoặc Enter để mở"}
         </div>
 
         <MiniPlayer music={music} onOpen={() => setPanel(panel === "music" ? null : "music")} />
       </div>
 
       <MusicPanel open={panel === "music"} music={music} onClose={closePanel} />
+      <PrepPanel item={panel === "prep" ? selItem : null} onClose={closePanel} notify={notify}
+        onChange={(prep) => selItem && lib.update(selItem.id, { prep: prep.length ? prep : undefined })} />
+      <PrepRunner item={running} openTarget={lib.openTarget}
+        onCancel={() => setRunning(null)}
+        onDone={(item) => { setRunning(null); startItem(item); }} />
       <AccountsPanel open={panel === "accounts"} api={accounts} onClose={closePanel} notify={notify} />
       <CarPicker item={pickerOpen ? selItem : null} cars={garage.cars} usage={carUsage}
         onClose={closePanel}

@@ -2,21 +2,23 @@
 
 Launcher cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + Three.js**.
 Giao diện **Showroom 3D**: mỗi game, app, công cụ là một chiếc xe đứng trên bục xoay, sàn bóng, đèn rọi.
-Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường phía sau.
+Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiện lớn trên tường phía sau; bấm vào xe để camera zoom lại gần.
 
 ![Showroom](docs/screenshot-showroom.png)
 
 **Đã có:**
 - **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
 - Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
-- Mỗi mục là một chiếc xe; **rê chuột** để hiện ảnh bìa trên tường sau, **bấm** để chọn (bục xoay, đèn rọi), **nháy đúp / Enter / CHƠI** để mở
+- Mỗi mục là một chiếc xe; **rê chuột** để rọi đèn và hiện ảnh bìa trên tường sau, **bấm** để chọn và zoom camera vào xe (Esc / bấm ra sàn / lăn chuột để thu lại), **nháy đúp / Enter / CHƠI** để mở
+- **Trước khi chơi**: mỗi game có danh sách bước riêng, chạy trước khi mở game. Ví dụ Forza: mở Hola VPN → nhắc bấm Connect → bấm Xong là vào game. Mở ở menu ⋯ → "Trước khi chơi"
 - **Gara xe**: nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab, nhiều file một lúc), mục nào cũng chọn được; thêm mục mới thì app tự gợi ý xe ít được dùng nhất
-- Đèn rọi có luồng sáng chiếu xuống bục, đèn chéo phía trước và đèn viền phía sau; xe giữ nguyên màu gốc
+- Đèn rọi chỉ bật khi rê chuột lên xe và lướt theo xe đó: luồng sáng chiếu xuống bục, đèn chéo phía trước, đèn viền phía sau; xe giữ nguyên màu gốc
+- Sàn có vạch lát gạch, vòng ray đỏ nối các bục, dải đèn dẫn vào bục chính
 - Đổi ảnh bìa, sửa tên/loại/màu, mở thư mục chứa file, xóa khỏi thư viện
 - Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
 - **Tài khoản Riot**: lưu nhiều tài khoản (mật khẩu nằm trong Windows Credential Manager), bấm Đăng nhập là tự gõ vào Riot Client; không đụng file game hay Vanguard
 - **Trình phát nhạc**: thêm file hoặc cả thư mục nhạc (file để nguyên chỗ cũ), phát ngẫu nhiên, phím media; nhạc vẫn chạy khi đang chơi game
-- **Âm thanh hiệu ứng** tự tổng hợp (không dùng file có bản quyền): tiếng nổ máy khi bấm CHƠI, tiếng bấm, lướt xe; bật/tắt và chỉnh âm lượng trong Cài đặt
+- **Âm thanh hiệu ứng** tự tổng hợp (không dùng file có bản quyền): tiếng pô kiểu BMW M4 khi bấm CHƠI (đề, nổ, rồ ga, nổ lụp bụp), tiếng bấm, lướt xe; bật/tắt và chỉnh âm lượng trong Cài đặt
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
@@ -110,8 +112,11 @@ src/
     TopBar.tsx             danh mục, tìm kiếm, CPU/RAM, nút Thêm, Cài đặt
     CarPicker.tsx          bảng "Đổi xe" bên phải
     InfoPanel.tsx          tên, nút CHƠI, menu thao tác
+    PrepPanel.tsx          bảng "Trước khi chơi" (sửa các bước của từng game)
+    PrepRunner.tsx         chạy lần lượt các bước khi bấm CHƠI
     ItemDialog.tsx         hộp thoại thêm/sửa
-    MiniPlayer.tsx         trình nhạc mini (chưa phát thật)
+    MiniPlayer.tsx         trình nhạc mini
+    MusicPanel.tsx, AccountsPanel.tsx, ScanDialog.tsx
     SettingsDrawer.tsx, TitleBar.tsx
   lib/                     updater, autostart, số liệu hệ thống, tiện ích
 src-tauri/

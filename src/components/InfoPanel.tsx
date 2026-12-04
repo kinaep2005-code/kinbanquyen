@@ -14,12 +14,13 @@ type Props = {
   /** số tài khoản Riot đã lưu; null = không phải game Riot (ẩn nút) */
   accountCount: number | null;
   onAccounts: () => void;
+  onPrep: () => void;
   onReveal: () => void;
   onRemove: () => void;
 };
 
 /** Bảng thông tin góc dưới trái: tên, loại, nút CHƠI và menu thao tác. */
-export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, accountCount, onAccounts, onReveal, onRemove }: Props) {
+export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, accountCount, onAccounts, onPrep, onReveal, onRemove }: Props) {
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -80,12 +81,18 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onC
             TÀI KHOẢN{accountCount ? ` · ${accountCount}` : ""}
           </button>
         )}
-        {item.type === "game" && accountCount === null && <span className="soon-chip" title="Tự đổi cấu hình chuột, phím khi bật game">Hồ sơ chuột/phím · sắp có</span>}
+        {!!item.prep?.length && (
+          <button className="prep-chip" onClick={onPrep} title="Các bước làm trước khi mở">
+            {item.prep.length} bước trước khi {item.type === "game" ? "chơi" : "mở"}
+          </button>
+        )}
+        {item.type === "game" && accountCount === null && !item.prep?.length && <span className="soon-chip" title="Tự đổi cấu hình chuột, phím khi bật game">Hồ sơ chuột/phím · sắp có</span>}
 
         {menu && (
           <div className="menu" role="menu">
             <button role="menuitem" onClick={run(onCover)}>Đổi ảnh bìa</button>
             <button role="menuitem" onClick={run(onCar)}>Đổi xe…</button>
+            <button role="menuitem" onClick={run(onPrep)}>Trước khi {item.type === "game" ? "chơi" : "mở"} (VPN, app phụ…)</button>
             <button role="menuitem" onClick={run(onEdit)}>Sửa tên, loại, màu xe</button>
             <button role="menuitem" onClick={run(onReveal)}>Mở thư mục chứa file</button>
             <button role="menuitem" className="danger"

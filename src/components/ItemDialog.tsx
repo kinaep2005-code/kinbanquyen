@@ -15,7 +15,7 @@ type Props = {
   onScan: () => void;
 };
 
-const nameFromPath = (p: string) =>
+export const nameFromPath = (p: string) =>
   (p.split(/[\\/]/).pop() ?? "").replace(/\.(exe|lnk|url|bat|cmd)$/i, "").replace(/[_-]+/g, " ").trim();
 
 /** Hộp thoại thêm / sửa một mục trong thư viện. */

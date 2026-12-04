@@ -168,116 +168,123 @@ export const sfx = {
   },
 
   /**
-   * Khởi động xe: đề máy (rè rè) → nổ máy → rồ ga → nổ pô → nổ không tải rồi nhỏ dần. Dài ~2,8 giây.
-   * Trả về thời gian (ms) của âm thanh để người gọi biết khi nào xong.
+   * Khởi động kiểu BMW M4 (máy 6 xi-lanh thẳng hàng, turbo kép): đề nhanh → nổ máy, vọt vòng tua →
+   * hạ về ~1.100 vòng → rồ ga một phát (turbo hú) → nhả ga: van xả turbo "pssh" + nổ pô lách tách →
+   * nổ không tải êm. Dài ~3,3 giây. Trả về thời gian (ms) để người gọi biết khi nào xong.
    */
   engine(): number {
     const c = ac();
     if (!c) return 0;
-    window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: 3000 }));
+    window.dispatchEvent(new CustomEvent("cockpit-duck", { detail: 3600 }));
     const t0 = c.currentTime + 0.03;
+    const at = (o: AudioParam, pts: [number, number][], base: number) =>
+      pts.forEach(([dt, v], i) => (i === 0 ? o.setValueAtTime(v, base + dt) : o.exponentialRampToValueAtTime(v, base + dt)));
 
-    // 1) đề máy: tiếng mô-tơ đề + nhịp nén máy
+    // 1) đề: mô-tơ đề BMW quay nhanh, 4 nhịp nén
     const starter = c.createOscillator();
     starter.type = "sawtooth";
-    starter.frequency.setValueAtTime(150, t0);
-    starter.frequency.linearRampToValueAtTime(205, t0 + 0.7);
+    at(starter.frequency, [[0, 210], [0.42, 270]], t0);
     const sLp = c.createBiquadFilter();
     sLp.type = "lowpass";
-    sLp.frequency.value = 900;
+    sLp.frequency.value = 1400;
     const sG = c.createGain();
-    sG.gain.setValueAtTime(0.0001, t0);
-    sG.gain.exponentialRampToValueAtTime(0.06, t0 + 0.05);
-    sG.gain.setValueAtTime(0.06, t0 + 0.66);
-    sG.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.8);
+    at(sG.gain, [[0, 0.0001], [0.03, 0.05], [0.4, 0.05], [0.5, 0.0001]], t0);
     starter.connect(sLp).connect(sG).connect(master);
     starter.start(t0);
-    starter.stop(t0 + 0.85);
-    for (let i = 0; i < 7; i++) {
-      const t = t0 + i * (0.105 - i * 0.004);
-      tone(c, "square", 78, 60, t, 0.07, 0.18);
-      noiseBurst(c, t, 0.06, 0.11, "bandpass", 700, 500, 2);
+    starter.stop(t0 + 0.55);
+    for (let i = 0; i < 4; i++) {
+      const t = t0 + 0.04 + i * 0.1;
+      tone(c, "square", 95, 70, t, 0.06, 0.16);
+      noiseBurst(c, t, 0.05, 0.1, "bandpass", 900, 600, 2);
     }
 
     // 2) nổ máy
-    const t1 = t0 + 0.72;
-    tone(c, "sine", 70, 34, t1, 0.4, 0.75);
-    noiseBurst(c, t1, 0.3, 0.35, "lowpass", 700, 200);
+    const t1 = t0 + 0.46;
+    tone(c, "sine", 90, 40, t1, 0.3, 0.6);
+    noiseBurst(c, t1, 0.22, 0.3, "lowpass", 1200, 250);
 
-    // 3) thân tiếng máy: nhiều dao động theo vòng tua, qua méo + lọc
-    const body = c.createGain();
+    // vòng tua (rpm) và độ mở ga theo thời gian
+    const RPM: [number, number][] = [[0, 650], [0.13, 2700], [0.5, 1500], [0.85, 1100], [1.05, 1100], [1.32, 5600], [1.46, 5400], [1.85, 1700], [2.3, 900], [3.0, 800]];
+    const LOAD: [number, number][] = [[0, 0.05], [0.06, 0.6], [0.5, 0.32], [1.05, 0.28], [1.2, 0.62], [1.46, 0.62], [1.52, 0.2], [2.3, 0.24], [2.75, 0.2], [3.1, 0.0001]];
+    const CUT: [number, number][] = [[0, 500], [0.13, 3200], [0.6, 1100], [1.05, 900], [1.32, 5200], [1.48, 4200], [1.7, 1500], [2.4, 750]];
+    const FIRE = 1 / 20; // 6 máy, 4 kỳ: tần số nổ = rpm × 3 / 60
+    const fire = (mult: number): [number, number][] => RPM.map(([dt, r]) => [dt, r * FIRE * mult]);
+
+    // 3) thân tiếng máy: các bậc nổ chính + rít khàn, qua méo và lọc theo ga
+    const sum = c.createGain();
+    const am = c.createGain();
+    am.gain.value = 0.7;
+    const drive = shaper(c, 3.2);
+    const body = c.createBiquadFilter();
+    body.type = "peaking";
+    body.frequency.value = 170;
+    body.gain.value = 7;
+    body.Q.value = 0.9;
     const lp = c.createBiquadFilter();
     lp.type = "lowpass";
-    lp.Q.value = 5;
-    const drive = shaper(c, 2.6);
+    lp.Q.value = 3;
+    at(lp.frequency, CUT, t1);
     const out = c.createGain();
-    drive.connect(lp).connect(out).connect(master);
-
-    // vòng tua (Hz nổ): nổ → rồ ga → hạ → không tải
-    const rpm: [number, number][] = [[0, 34], [0.08, 46], [0.34, 128], [0.62, 96], [0.95, 52], [1.25, 38], [2.1, 36]];
-    const mk = (type: OscillatorType, mult: number, gain: number) => {
+    at(out.gain, LOAD, t1);
+    sum.connect(am).connect(drive).connect(body).connect(lp).connect(out).connect(master);
+    const end = t1 + 3.15;
+    const osc = (type: OscillatorType, mult: number, gain: number) => {
       const o = c.createOscillator();
       o.type = type;
-      rpm.forEach(([dt, f], i) => (i === 0 ? o.frequency.setValueAtTime(f * mult, t1 + dt) : o.frequency.exponentialRampToValueAtTime(f * mult, t1 + dt)));
+      at(o.frequency, fire(mult), t1);
       const g = c.createGain();
       g.gain.value = gain;
-      o.connect(g).connect(body);
+      o.connect(g).connect(sum);
       o.start(t1);
-      o.stop(t1 + 2.3);
-      return o;
+      o.stop(end);
     };
-    mk("sawtooth", 1, 0.5);
-    mk("sawtooth", 0.5, 0.45);
-    mk("square", 1.5, 0.12);
-    // "brập brập": điều biên theo nửa nhịp nổ
-    const am = c.createGain();
-    am.gain.value = 0.55;
+    osc("sawtooth", 1, 0.42); // bậc nổ chính
+    osc("sawtooth", 2, 0.16); // rít khàn đặc trưng máy 6 thẳng hàng
+    osc("square", 0.5, 0.1); // chút "ục" của ống xả
+    osc("sine", 3, 0.07); // tiếng kim loại
+    // điều biên theo nửa nhịp nổ cho tiếng máy có hạt, không đều tăm tắp
     const lfo = c.createOscillator();
-    lfo.type = "square";
-    rpm.forEach(([dt, f], i) => (i === 0 ? lfo.frequency.setValueAtTime(f / 2, t1 + dt) : lfo.frequency.exponentialRampToValueAtTime(f / 2, t1 + dt)));
+    lfo.type = "triangle";
+    at(lfo.frequency, fire(0.5), t1);
     const lfoG = c.createGain();
-    lfoG.gain.value = 0.45;
+    lfoG.gain.value = 0.3;
     lfo.connect(lfoG).connect(am.gain);
-    body.connect(am).connect(drive);
     lfo.start(t1);
-    lfo.stop(t1 + 2.3);
+    lfo.stop(end);
 
-    lp.frequency.setValueAtTime(260, t1);
-    lp.frequency.exponentialRampToValueAtTime(2400, t1 + 0.34);
-    lp.frequency.exponentialRampToValueAtTime(900, t1 + 0.8);
-    lp.frequency.exponentialRampToValueAtTime(420, t1 + 1.3);
-    out.gain.setValueAtTime(0.0001, t1);
-    out.gain.exponentialRampToValueAtTime(0.42, t1 + 0.06);
-    out.gain.setValueAtTime(0.5, t1 + 0.34);
-    out.gain.exponentialRampToValueAtTime(0.3, t1 + 1.1);
-    out.gain.setValueAtTime(0.3, t1 + 1.6);
-    out.gain.exponentialRampToValueAtTime(0.0001, t1 + 2.25);
-
-    // tiếng gầm trầm của ống xả
-    const rumble = c.createBufferSource();
-    rumble.buffer = noise;
-    rumble.loop = true;
+    // tiếng gió rít trong ống xả, cao dần theo vòng tua
+    const rasp = c.createBufferSource();
+    rasp.buffer = noise;
+    rasp.loop = true;
     const rb = c.createBiquadFilter();
     rb.type = "bandpass";
-    rb.Q.value = 3;
-    rb.frequency.setValueAtTime(90, t1);
-    rb.frequency.exponentialRampToValueAtTime(260, t1 + 0.34);
-    rb.frequency.exponentialRampToValueAtTime(110, t1 + 1.2);
+    rb.Q.value = 1.6;
+    at(rb.frequency, fire(4), t1);
     const rg = c.createGain();
-    rg.gain.setValueAtTime(0.0001, t1);
-    rg.gain.exponentialRampToValueAtTime(0.5, t1 + 0.1);
-    rg.gain.exponentialRampToValueAtTime(0.25, t1 + 1.2);
-    rg.gain.exponentialRampToValueAtTime(0.0001, t1 + 2.2);
-    rumble.connect(rb).connect(rg).connect(master);
-    rumble.start(t1);
-    rumble.stop(t1 + 2.3);
+    at(rg.gain, LOAD.map(([dt, v]) => [dt, Math.max(0.0001, v * 0.35)]), t1);
+    rasp.connect(rb).connect(rg).connect(master);
+    rasp.start(t1);
+    rasp.stop(end);
 
-    // 4) nổ pô khi nhả ga
-    for (const dt of [0.66, 0.74, 0.8, 0.93, 1.02]) {
-      const t = t1 + dt + Math.random() * 0.03;
-      noiseBurst(c, t, 0.035, 0.32 + Math.random() * 0.2, "bandpass", 1300 + Math.random() * 900, 700, 0.8);
-      tone(c, "sine", 110, 60, t, 0.05, 0.25);
+    // 4) turbo hú khi rồ ga
+    const tb = c.createOscillator();
+    tb.type = "sine";
+    at(tb.frequency, [[1.1, 1800], [1.46, 6200], [1.6, 3000]], t1);
+    const tg = c.createGain();
+    at(tg.gain, [[0, 0.0001], [1.15, 0.0001], [1.44, 0.03], [1.5, 0.0001]], t1);
+    tb.connect(tg).connect(master);
+    tb.start(t1);
+    tb.stop(t1 + 1.7);
+
+    // 5) nhả ga: van xả turbo "pssh" + nổ pô lách tách
+    noiseBurst(c, t1 + 1.48, 0.38, 0.14, "highpass", 5200, 1800, 0.7);
+    const pops = [1.52, 1.58, 1.63, 1.7, 1.74, 1.83, 1.9, 2.02, 2.15];
+    for (const dt of pops) {
+      const t = t1 + dt + Math.random() * 0.025;
+      const strong = Math.random() < 0.4;
+      noiseBurst(c, t, strong ? 0.045 : 0.022, strong ? 0.42 : 0.2 + Math.random() * 0.15, "bandpass", 1600 + Math.random() * 1600, 800, 0.9);
+      if (strong) tone(c, "sine", 130, 55, t, 0.06, 0.32);
     }
-    return Math.round((t1 + 2.3 - c.currentTime) * 1000);
+    return Math.round((end - c.currentTime) * 1000);
   },
 };

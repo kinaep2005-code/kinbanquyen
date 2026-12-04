@@ -11,7 +11,17 @@ export type LibraryItem = {
   car?: string; // id xe trong gara; không có = xe tự dựng
   addedAt: number;
   lastLaunched?: number;
+  prep?: PrepStep[]; // các bước làm trước khi mở (bật VPN, mở app phụ…)
 };
+
+/**
+ * Một bước chuẩn bị trước khi chơi.
+ * - open: mở một app/file/link rồi đợi vài giây cho nó lên
+ * - confirm: hiện lời nhắc (vd "Bấm Connect trong Hola VPN"), đợi bạn bấm "Xong" mới làm tiếp
+ */
+export type PrepStep =
+  | { id: string; kind: "open"; name: string; path: string; wait: number }
+  | { id: string; kind: "confirm"; text: string };
 
 /** Một mẫu xe 3D trong gara (đã chép vào AppData/models), dùng chung cho nhiều mục được. */
 export type GarageCar = {

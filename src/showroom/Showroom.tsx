@@ -11,11 +11,11 @@ import { addCardTexture, BACK_H, BACK_W, loadBackdropTexture, loadCoverTexture }
 export type Entry = LibraryItem | "add";
 
 /* Kích thước cảnh (đơn vị 3D ~ mét) */
-const STEP = 0.42; // góc giữa 2 xe (radian)
+const STEP = 0.37; // góc giữa 2 xe (radian)
 const R = 14; // bán kính vòng trưng bày
 const FRONT_Z = -2.5; // vị trí xe đang chọn
 const CZ = FRONT_Z - R; // tâm vòng nằm phía sau → xe hai bên lùi dần vào trong
-const CAR_SCALE = 0.74;
+const CAR_SCALE = 0.8;
 const CAR_YAW = -0.62; // góc 3/4 nhìn từ đầu xe
 const PLATFORM_R = 2.0;
 const PLATFORM_H = 0.12;
@@ -124,12 +124,13 @@ type SlotProps = {
   selected: boolean;
   hovered: boolean;
   onHover: (on: boolean) => void;
-  onSelect: () => void;
+  /** bấm 1 lần: chọn + zoom */
+  onPick: () => void;
   onActivate: () => void;
 };
 
 /** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm"). */
-function Slot({ entry, car, index, offset, selected, hovered, onHover, onSelect, onActivate }: SlotProps) {
+function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
@@ -173,7 +174,7 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onSelect,
   return (
     <group ref={root}>
       <group
-        onClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); if (selected) { if (isAdd) onActivate(); } else onSelect(); }}
+        onClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); onPick(); }}
         onDoubleClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); onActivate(); }}
         onPointerOver={over}
         onPointerOut={out}
@@ -213,14 +214,33 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onSelect,
   );
 }
 
-function Carousel({ entries, cars, selected, onSelect, onActivate }: Omit<Props, "active">) {
+type SceneProps = Omit<Props, "active">;
+
+/** Toàn bộ cảnh: phòng, đèn đi theo xe đang rê chuột, vòng xe, camera (có zoom). */
+function Scene({ entries, cars, selected, onSelect, onActivate }: SceneProps) {
   const offset = useRef(selected);
   const [hover, setHover] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(false);
   const clearTimer = useRef<number | undefined>(undefined);
   useFrame((_, dt) => {
     offset.current = THREE.MathUtils.damp(offset.current, selected, 5, dt);
   });
   useEffect(() => () => window.clearTimeout(clearTimer.current), []);
+
+  // thoát zoom: Esc, lăn chuột, hoặc khi chọn sang thẻ "Thêm"
+  useEffect(() => {
+    if (!zoom) return;
+    const off = (e: Event) => (e.type !== "keydown" || (e as KeyboardEvent).key === "Escape") && setZoom(false);
+    window.addEventListener("keydown", off);
+    window.addEventListener("wheel", off, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", off);
+      window.removeEventListener("wheel", off);
+    };
+  }, [zoom]);
+  useEffect(() => {
+    if (entries[selected] === "add") setZoom(false);
+  }, [entries, selected]);
 
   // rời chuột khỏi xe thì đợi một chút mới bỏ, để lướt qua khe giữa 2 xe ảnh nền không bị nháy
   const hoverSlot = (i: number, on: boolean) => {
@@ -229,27 +249,104 @@ function Carousel({ entries, cars, selected, onSelect, onActivate }: Omit<Props,
     else clearTimer.current = window.setTimeout(() => setHover((h) => (h === i ? null : h)), 160);
   };
 
+  const pick = (i: number) => {
+    if (entries[i] === "add") {
+      if (i === selected) onActivate(i);
+      else onSelect(i);
+      return;
+    }
+    if (i !== selected) onSelect(i);
+    setZoom(true);
+  };
+
+  // đèn rọi: xe đang rê chuột; đang zoom thì luôn sáng xe đang chọn
+  const lit = hover !== null && entries[hover] !== "add" ? hover : zoom ? selected : null;
   // nền sau: game đang rê chuột, không rê thì game đang chọn
   const shown = entries[hover ?? selected] ?? entries[selected];
   return (
     <>
+      <Room onBackground={() => setZoom(false)} />
+      <LightRig offset={offset} index={lit} />
       <Backdrop item={shown && shown !== "add" ? shown : null} />
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} index={i} offset={offset} selected={i === selected}
           hovered={i === hover} onHover={(on) => hoverSlot(i, on)}
-          onSelect={() => onSelect(i)} onActivate={() => onActivate(i)} />
+          onPick={() => pick(i)} onActivate={() => onActivate(i)} />
       ))}
+      <CameraRig zoom={zoom} />
     </>
   );
 }
 
-/** Camera nghiêng nhẹ theo chuột cho cảm giác chiều sâu. */
-function CameraRig() {
-  const { camera, pointer } = useThree();
-  const look = useMemo(() => new THREE.Vector3(0, 1.25, FRONT_Z), []);
+/** Vị trí một xe trên vòng trưng bày theo khoảng cách tới xe đang chọn. */
+function slotXZ(rel: number): [number, number] {
+  const th = rel * STEP;
+  return [R * Math.sin(th), CZ + R * Math.cos(th)];
+}
+
+/**
+ * Cụm đèn rọi (đèn trên đầu + luồng sáng, 2 đèn chéo phía trước, đèn viền phía sau, vũng sáng
+ * dưới sàn). Chỉ bật khi rê chuột lên một xe và lướt theo xe đó.
+ */
+function LightRig({ offset, index }: { offset: React.RefObject<number>; index: number | null }) {
+  const group = useRef<THREE.Group>(null!);
+  const lights = useRef<(THREE.SpotLight | null)[]>([]);
+  const pool = useRef<THREE.MeshBasicMaterial>(null!);
+  const strength = useRef(0);
+  const last = useRef(index ?? 0);
+  if (index !== null) last.current = index;
+  const target = useMemo(() => {
+    const o = new THREE.Object3D();
+    o.position.set(0, 0.6, 0);
+    return o;
+  }, []);
+  const poolTex = useMemo(() => glowTexture("rgba(255,244,230,0.55)"), []);
+  const full = [380, 170, 130, 160];
+
   useFrame((_, dt) => {
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, pointer.x * 0.35, 3, dt);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, 2.6 + pointer.y * 0.15, 3, dt);
+    const g = group.current;
+    const [x, z] = slotXZ(last.current - offset.current);
+    const k = THREE.MathUtils.damp(strength.current, index !== null ? 1 : 0, index !== null ? 7 : 4, dt);
+    strength.current = k;
+    // vừa bật thì nhảy thẳng tới xe, đang sáng thì lướt theo
+    const snap = k < 0.05;
+    g.position.x = snap ? x : THREE.MathUtils.damp(g.position.x, x, 9, dt);
+    g.position.z = snap ? z : THREE.MathUtils.damp(g.position.z, z, 9, dt);
+    lights.current.forEach((l, i) => l && (l.intensity = full[i] * k));
+    pool.current.opacity = k;
+    g.visible = k > 0.002;
+  });
+
+  return (
+    <group ref={group} position={[0, 0, FRONT_Z]}>
+      <primitive object={target} />
+      {/* ánh trắng trung tính để giữ đúng màu xe */}
+      <spotLight ref={(l) => void (lights.current[0] = l)} position={[0, 7.2, 0]} target={target} angle={0.36} penumbra={0.6} intensity={0} distance={20} decay={2} color="#ffffff" />
+      <spotLight ref={(l) => void (lights.current[1] = l)} position={[-5, 3.8, 6]} target={target} angle={0.32} penumbra={1} intensity={0} distance={20} decay={2} color="#ffffff" />
+      <spotLight ref={(l) => void (lights.current[2] = l)} position={[5, 3.8, 6]} target={target} angle={0.32} penumbra={1} intensity={0} distance={20} decay={2} color="#ffffff" />
+      <spotLight ref={(l) => void (lights.current[3] = l)} position={[0, 3, -6]} target={target} angle={0.4} penumbra={1} intensity={0} distance={14} decay={2} color="#dfe6ff" />
+      <SpotBeam strength={strength} />
+      <mesh rotation-x={-Math.PI / 2} position-y={0.004}>
+        <planeGeometry args={[8.5, 8.5]} />
+        <meshBasicMaterial ref={pool} map={poolTex} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Camera nghiêng nhẹ theo chuột; khi zoom thì sà xuống gần xe đang chọn. */
+function CameraRig({ zoom }: { zoom: boolean }) {
+  const { camera, pointer } = useThree();
+  const look = useMemo(() => new THREE.Vector3(0, 1.0, FRONT_Z), []);
+  const want = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, dt) => {
+    const speed = 3.2;
+    if (zoom) want.set(1.7 + pointer.x * 0.6, 1.35 + pointer.y * 0.15, FRONT_Z + 4.6);
+    else want.set(pointer.x * 0.4, 2.1 + pointer.y * 0.15, FRONT_Z + 8.3);
+    camera.position.x = THREE.MathUtils.damp(camera.position.x, want.x, speed, dt);
+    camera.position.y = THREE.MathUtils.damp(camera.position.y, want.y, speed, dt);
+    camera.position.z = THREE.MathUtils.damp(camera.position.z, want.z, speed, dt);
+    look.y = THREE.MathUtils.damp(look.y, zoom ? 0.72 : 1.0, speed, dt);
     camera.lookAt(look);
   });
   return null;
@@ -276,7 +373,7 @@ const BEAM_TOP = 7.2;
  * Luồng sáng nhìn thấy được của đèn rọi: hình nón mờ từ trần xuống bục, sáng ở giữa, nhạt dần
  * ra mép và xuống dưới. Chỉ là một mesh với shader nhỏ nên gần như không tốn GPU.
  */
-function SpotBeam() {
+function SpotBeam({ strength }: { strength: React.RefObject<number> }) {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -305,22 +402,91 @@ function SpotBeam() {
       }),
     [],
   );
+  useFrame(() => {
+    mat.uniforms.uStrength.value = 0.6 * strength.current;
+  });
   const h = BEAM_TOP - PLATFORM_H;
   return (
-    <mesh position={[0, PLATFORM_H + h / 2, FRONT_Z]} material={mat} renderOrder={5}>
+    <mesh position={[0, PLATFORM_H + h / 2, 0]} material={mat} renderOrder={5}>
       <cylinderGeometry args={[0.18, PLATFORM_R * 1.05, h, 48, 1, true]} />
     </mesh>
   );
 }
 
-/** Phòng trưng bày: sàn bóng, tường sau có vệt đèn, đèn rọi vào xe đang chọn. */
-function Room() {
-  const target = useMemo(() => {
-    const o = new THREE.Object3D();
-    o.position.set(0, 0.6, FRONT_Z);
-    return o;
+/**
+ * Chi tiết sàn cho đỡ trống: vạch lát gạch mờ dần ra xa, vòng ray đỏ nối các bục, hai dải đèn dẫn
+ * vào bục chính. Đều là mesh phẳng cộng sáng, gần như không tốn GPU.
+ */
+function FloorDetails() {
+  const grid = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uCenter: { value: new THREE.Vector2(0, FRONT_Z) } },
+        vertexShader: `
+          varying vec2 vP;
+          void main() {
+            vec4 w = modelMatrix * vec4(position, 1.0);
+            vP = w.xz;
+            gl_Position = projectionMatrix * viewMatrix * w;
+          }`,
+        fragmentShader: `
+          uniform vec2 uCenter;
+          varying vec2 vP;
+          void main() {
+            vec2 q = vP / 1.6;                                   // gạch 1,6 m
+            vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);
+            float line = 1.0 - min(min(g.x, g.y), 1.0);
+            float d = distance(vP, uCenter);
+            float fade = (1.0 - smoothstep(3.0, 17.0, d)) * smoothstep(1.6, 3.2, d); // để trống quanh bục
+            gl_FragColor = vec4(vec3(0.55, 0.6, 0.72) * line * fade * 0.16, 1.0);
+          }`,
+      }),
+    [],
+  );
+  const strip = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 4;
+    c.height = 256;
+    const ctx = c.getContext("2d")!;
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, "rgba(225,10,30,0.9)");
+    g.addColorStop(1, "rgba(225,10,30,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   }, []);
-  const pool = useMemo(() => glowTexture("rgba(255,244,230,0.55)"), []);
+  return (
+    <group>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.002} material={grid} renderOrder={1}>
+        <planeGeometry args={[60, 60]} />
+      </mesh>
+      {/* vòng ray chạy qua tất cả các bục */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.003, CZ]}>
+        <ringGeometry args={[R - 0.025, R + 0.025, 360]} />
+        <meshBasicMaterial color={ACCENT} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.003, CZ]}>
+        <ringGeometry args={[R + 2.55, R + 2.58, 360]} />
+        <meshBasicMaterial color="#8f96a3" transparent opacity={0.25} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      {/* hai dải đèn dẫn vào bục chính */}
+      {[-1, 1].map((side) => (
+        <mesh key={side} rotation-x={-Math.PI / 2} position={[side * (PLATFORM_R + 0.55), 0.003, FRONT_Z + 2 + 3.5]}>
+          <planeGeometry args={[0.05, 7]} />
+          <meshBasicMaterial map={strip} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Phòng trưng bày: sàn bóng, tường sau có vệt đèn, đèn rọi vào xe đang chọn. */
+function Room({ onBackground }: { onBackground: () => void }) {
   const halo = useMemo(() => glowTexture("rgba(225,10,30,0.55)"), []);
 
   return (
@@ -340,34 +506,17 @@ function Room() {
       </Environment>
       <ambientLight intensity={0.2} />
       <hemisphereLight args={["#aab3c5", "#050507", 0.35]} />
-      <primitive object={target} />
-      {/* đèn rọi chính từ trên xuống bục đang chọn (ánh trắng trung tính để giữ đúng màu xe) */}
-      <spotLight position={[0, 7.2, FRONT_Z]} target={target} angle={0.36} penumbra={0.6}
-        intensity={380} distance={20} decay={2} color="#ffffff" />
-      {/* hai đèn chiếu chéo phía trước, làm sáng đầu xe và hông xe */}
-      <spotLight position={[-5, 3.8, FRONT_Z + 6]} target={target} angle={0.32} penumbra={1}
-        intensity={170} distance={20} decay={2} color="#ffffff" />
-      <spotLight position={[5, 3.8, FRONT_Z + 6]} target={target} angle={0.32} penumbra={1}
-        intensity={130} distance={20} decay={2} color="#ffffff" />
-      {/* đèn viền phía sau, tách bóng xe khỏi nền tối */}
-      <spotLight position={[0, 3, FRONT_Z - 6]} target={target} angle={0.4} penumbra={1}
-        intensity={160} distance={14} decay={2} color="#dfe6ff" />
       <pointLight position={[-7, 2.2, -6]} intensity={18} distance={14} color="#e10a1e" />
       <pointLight position={[7, 2.2, -6]} intensity={14} distance={14} color="#3b5bff" />
-      <SpotBeam />
 
-      {/* sàn bóng phản chiếu */}
-      <mesh rotation-x={-Math.PI / 2}>
+      {/* sàn bóng phản chiếu (bấm ra sàn/tường = thoát zoom) */}
+      <mesh rotation-x={-Math.PI / 2} onClick={onBackground}>
         <planeGeometry args={[80, 80]} />
         <MeshReflectorMaterial blur={[260, 70]} resolution={512} mixBlur={0.9} mixStrength={45} roughness={0.75}
           depthScale={1.2} minDepthThreshold={0.4} maxDepthThreshold={1.4} color="#0d0d10" metalness={0.7} mirror={0.8} />
       </mesh>
 
-      {/* vùng sáng dưới thẻ đang chọn */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.004, FRONT_Z]}>
-        <planeGeometry args={[8.5, 8.5]} />
-        <meshBasicMaterial map={pool} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </mesh>
+      <FloorDetails />
 
       {/* quầng sáng đỏ phía sau */}
       <mesh position={[0, 2.4, FRONT_Z - 6]}>
@@ -376,7 +525,7 @@ function Room() {
       </mesh>
 
       {/* tường sau (ảnh bìa game hiện ở đây) + vạch chân tường */}
-      <mesh position={[0, 6, -16]}>
+      <mesh position={[0, 6, -16]} onClick={onBackground}>
         <planeGeometry args={[90, 14]} />
         <meshStandardMaterial color="#0b0b0e" roughness={0.9} />
       </mesh>
@@ -407,11 +556,9 @@ export function Showroom({ active, ...rest }: Props) {
       frameloop={active ? "always" : "demand"}
       dpr={[1, 1.5]}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      camera={{ position: [0, 2.6, FRONT_Z + 10.5], fov: 40, near: 0.1, far: 80 }}
+      camera={{ position: [0, 2.1, FRONT_Z + 8.3], fov: 40, near: 0.1, far: 80 }}
     >
-      <Room />
-      <Carousel {...rest} />
-      <CameraRig />
+      <Scene {...rest} />
     </Canvas>
   );
 }
