@@ -18,7 +18,7 @@ Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiệ
 - Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
 - **Tài khoản Riot**: lưu nhiều tài khoản (mật khẩu nằm trong Windows Credential Manager), bấm Đăng nhập là tự gõ vào Riot Client; không đụng file game hay Vanguard
 - **Trình phát nhạc**: thêm file hoặc cả thư mục nhạc (file để nguyên chỗ cũ), phát ngẫu nhiên, phím media; nhạc vẫn chạy khi đang chơi game
-- **Âm thanh hiệu ứng** tự tổng hợp (không dùng file có bản quyền): tiếng pô kiểu BMW M4 khi bấm CHƠI (đề, nổ, rồ ga, nổ lụp bụp), tiếng bấm, lướt xe; bật/tắt và chỉnh âm lượng trong Cài đặt
+- **Âm thanh hiệu ứng** tự tổng hợp (không dùng file có bản quyền): tiếng pô kiểu BMW M4 khi bấm CHƠI (đề, nổ, rồ ga, nổ lụp bụp), tiếng bấm, lướt xe; bật/tắt, chỉnh âm lượng, hoặc **chọn file tiếng nổ máy riêng** (mp3, m4a, wav…; chép vào AppData, không nằm trong repo) trong Cài đặt
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
