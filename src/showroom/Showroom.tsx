@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Billboard, Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
+import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar } from "./ModelCar";
 import * as THREE from "three";
 import type { LibraryItem } from "../library/types";
-import { addCardTexture, loadCoverTexture } from "../library/covers";
+import { addCardTexture, BACK_H, BACK_W, loadBackdropTexture, loadCoverTexture } from "../library/covers";
 
 export type Entry = LibraryItem | "add";
 
@@ -18,9 +18,11 @@ const CAR_SCALE = 0.74;
 const CAR_YAW = -0.62; // góc 3/4 nhìn từ đầu xe
 const PLATFORM_R = 2.0;
 const PLATFORM_H = 0.12;
-const CARD_W = 1.3;
-const CARD_H = 1.95;
-const CARD_Y = 2.55; // độ cao thẻ hiện ra phía trên xe
+/* ảnh nền trên tường sau (khung rộng kiểu màn ảnh) */
+const BACK_Z = -15.8;
+const BACK_Hm = 8;
+const BACK_Wm = BACK_Hm * (BACK_W / BACK_H);
+const BACK_Y = 3.9; // mép dưới sát chân tường, mép trên dưới thanh tab
 const ACCENT = new THREE.Color("#e10a1e");
 
 const entryKey = (e: Entry) => (e === "add" ? "add" : `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`); // màu xe không ảnh hưởng ảnh bìa
@@ -33,10 +35,11 @@ const fontsReady = () =>
     document.fonts.load('300 220px "Barlow Condensed"'),
   ]).catch(() => {}));
 
-function useCover(entry: Entry) {
+function useCover(entry: Entry, enabled: boolean) {
   const [tex, setTex] = useState<THREE.Texture | null>(null);
   const key = entryKey(entry);
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     let made: THREE.Texture | null = null;
     fontsReady()
@@ -52,8 +55,64 @@ function useCover(entry: Entry) {
       made?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, enabled]);
   return tex;
+}
+
+const backKey = (e: LibraryItem) => `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`;
+const backCache = new Map<string, Promise<THREE.Texture>>();
+function getBackdrop(item: LibraryItem) {
+  const key = backKey(item);
+  let p = backCache.get(key);
+  if (!p) {
+    p = fontsReady().then(() => loadBackdropTexture(item));
+    backCache.set(key, p);
+    // giữ tối đa 16 ảnh nền trong bộ nhớ
+    if (backCache.size > 16) {
+      const [oldKey, old] = backCache.entries().next().value!;
+      backCache.delete(oldKey);
+      old.then((t) => t.dispose());
+    }
+  }
+  return p;
+}
+
+function BackLayer({ texture, on, order }: { texture: THREE.Texture; on: boolean; order: number }) {
+  const mesh = useRef<THREE.Mesh>(null!);
+  const mat = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame((_, dt) => {
+    const o = THREE.MathUtils.damp(mat.current.opacity, on ? 1 : 0, on ? 5 : 7, dt);
+    mat.current.opacity = o;
+    mesh.current.visible = o > 0.004;
+  });
+  return (
+    <mesh ref={mesh} renderOrder={order}>
+      <planeGeometry args={[BACK_Wm, BACK_Hm]} />
+      {/* hơi tối đi để xe phía trước vẫn nổi bật; không bị sương mù làm nhạt */}
+      <meshBasicMaterial ref={mat} map={texture} color="#a9a9a9" transparent opacity={0}
+        depthWrite={false} fog={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+/** Ảnh bìa lớn trên tường sau, chuyển mờ dần mỗi khi đổi game. */
+function Backdrop({ item }: { item: LibraryItem | null }) {
+  const [layers, setLayers] = useState<{ key: string; texture: THREE.Texture }[]>([]);
+  const want = item ? backKey(item) : null;
+  useEffect(() => {
+    if (!item || !want) return;
+    let alive = true;
+    getBackdrop(item).then((texture) => {
+      if (alive) setLayers((ls) => [...ls.filter((l) => l.key !== want), { key: want, texture }].slice(-3));
+    });
+    return () => void (alive = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want]);
+  return (
+    <group position={[0, BACK_Y, BACK_Z]}>
+      {layers.map((l, i) => <BackLayer key={l.key} texture={l.texture} on={l.key === want} order={i} />)}
+    </group>
+  );
 }
 
 type SlotProps = {
@@ -61,48 +120,19 @@ type SlotProps = {
   index: number;
   offset: React.RefObject<number>;
   selected: boolean;
+  hovered: boolean;
+  onHover: (on: boolean) => void;
   onSelect: () => void;
   onActivate: () => void;
 };
 
-/** Thẻ ảnh bìa hiện lên phía trên xe khi rê chuột (luôn quay mặt về camera). */
-function HoverCard({ texture, show }: { texture: THREE.Texture | null; show: boolean }) {
-  const ref = useRef<THREE.Group>(null!);
-  const mat = useRef<THREE.MeshBasicMaterial>(null!);
-  const frame = useRef<THREE.MeshBasicMaterial>(null!);
-  useFrame((_, dt) => {
-    const g = ref.current;
-    const k = THREE.MathUtils.damp(g.scale.x, show ? 1 : 0.001, 9, dt);
-    g.scale.setScalar(k);
-    g.position.y = CARD_Y - (1 - k) * 0.6;
-    g.visible = k > 0.01;
-    mat.current.opacity = k;
-    frame.current.opacity = k * 0.9;
-  });
-  return (
-    <Billboard>
-      <group ref={ref} scale={0.001}>
-        <mesh position-z={-0.01}>
-          <planeGeometry args={[CARD_W + 0.06, CARD_H + 0.06]} />
-          <meshBasicMaterial ref={frame} color={ACCENT} transparent toneMapped={false} />
-        </mesh>
-        <mesh>
-          <planeGeometry args={[CARD_W, CARD_H]} />
-          <meshBasicMaterial ref={mat} map={texture} transparent toneMapped={false} />
-        </mesh>
-      </group>
-    </Billboard>
-  );
-}
-
-/** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm") + thẻ hiện khi rê chuột. */
-function Slot({ entry, index, offset, selected, onSelect, onActivate }: SlotProps) {
+/** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm"). */
+function Slot({ entry, index, offset, selected, hovered, onHover, onSelect, onActivate }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
-  const [hovered, setHovered] = useState(false);
-  const texture = useCover(entry);
   const isAdd = entry === "add";
+  const texture = useCover(entry, isAdd);
   const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
 
   useFrame((_, dt) => {
@@ -128,11 +158,11 @@ function Slot({ entry, index, offset, selected, onSelect, onActivate }: SlotProp
   const over = (e: ThreeEvent<PointerEvent>) => {
     if (!root.current.visible) return;
     e.stopPropagation();
-    setHovered(true);
+    onHover(true);
     document.body.style.cursor = "pointer";
   };
   const out = () => {
-    setHovered(false);
+    onHover(false);
     document.body.style.cursor = "";
   };
   useEffect(() => () => void (document.body.style.cursor = ""), []);
@@ -158,7 +188,7 @@ function Slot({ entry, index, offset, selected, onSelect, onActivate }: SlotProp
             </mesh>
           ) : (
             <group position-y={PLATFORM_H} scale={CAR_SCALE}>
-              {entry.model ? <ModelCar path={entry.model} flip={!!entry.modelFlip} fallbackColor={color} /> : <Car color={color} />}
+              {entry.model ? <ModelCar path={entry.model} flip={!!entry.modelFlip} paint={entry.color} fallbackColor={color} /> : <Car color={color} />}
             </group>
           )}
         </group>
@@ -172,20 +202,34 @@ function Slot({ entry, index, offset, selected, onSelect, onActivate }: SlotProp
           <meshBasicMaterial color="#000" transparent opacity={0.45} depthWrite={false} />
         </mesh>
       </group>
-      {!isAdd && <HoverCard texture={texture} show={hovered} />}
     </group>
   );
 }
 
 function Carousel({ entries, selected, onSelect, onActivate }: Omit<Props, "active">) {
   const offset = useRef(selected);
+  const [hover, setHover] = useState<number | null>(null);
+  const clearTimer = useRef<number | undefined>(undefined);
   useFrame((_, dt) => {
     offset.current = THREE.MathUtils.damp(offset.current, selected, 5, dt);
   });
+  useEffect(() => () => window.clearTimeout(clearTimer.current), []);
+
+  // rời chuột khỏi xe thì đợi một chút mới bỏ, để lướt qua khe giữa 2 xe ảnh nền không bị nháy
+  const hoverSlot = (i: number, on: boolean) => {
+    window.clearTimeout(clearTimer.current);
+    if (on) setHover(i);
+    else clearTimer.current = window.setTimeout(() => setHover((h) => (h === i ? null : h)), 160);
+  };
+
+  // nền sau: game đang rê chuột, không rê thì game đang chọn
+  const shown = entries[hover ?? selected] ?? entries[selected];
   return (
     <>
+      <Backdrop item={shown && shown !== "add" ? shown : null} />
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} index={i} offset={offset} selected={i === selected}
+          hovered={i === hover} onHover={(on) => hoverSlot(i, on)}
           onSelect={() => onSelect(i)} onActivate={() => onActivate(i)} />
       ))}
     </>
@@ -266,17 +310,13 @@ function Room() {
       {/* quầng sáng đỏ phía sau */}
       <mesh position={[0, 2.4, FRONT_Z - 6]}>
         <planeGeometry args={[20, 10]} />
-        <meshBasicMaterial map={halo} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0.5} />
+        <meshBasicMaterial map={halo} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0.3} />
       </mesh>
 
-      {/* tường sau + vệt đèn */}
+      {/* tường sau (ảnh bìa game hiện ở đây) + vạch chân tường */}
       <mesh position={[0, 6, -16]}>
         <planeGeometry args={[90, 14]} />
         <meshStandardMaterial color="#0b0b0e" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 2.6, -15.9]}>
-        <boxGeometry args={[60, 0.04, 0.02]} />
-        <meshBasicMaterial color="#e10a1e" toneMapped={false} />
       </mesh>
       <mesh position={[0, 0.06, -15.9]}>
         <boxGeometry args={[60, 0.02, 0.02]} />

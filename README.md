@@ -2,14 +2,14 @@
 
 Launcher cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + Three.js**.
 Giao diện **Showroom 3D**: mỗi game, app, công cụ là một chiếc xe đứng trên bục xoay, sàn bóng, đèn rọi.
-Rê chuột lên xe nào thì thẻ ảnh bìa của xe đó hiện lên.
+Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường phía sau.
 
 ![Showroom](docs/screenshot-showroom.png)
 
 **Đã có (v0.3.0):**
 - Thư viện game / ứng dụng / công cụ: thêm từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
-- Mỗi mục là một chiếc xe; **rê chuột** để hiện thẻ, **bấm** để chọn (bục xoay, đèn rọi), **nháy đúp / Enter / CHƠI** để mở
-- **Nhập mẫu xe 3D (.glb)** riêng cho từng mục; chưa nhập thì dùng xe tự dựng, chọn được màu sơn
+- Mỗi mục là một chiếc xe; **rê chuột** để hiện ảnh bìa trên tường sau, **bấm** để chọn (bục xoay, đèn rọi), **nháy đúp / Enter / CHƠI** để mở
+- **Nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab)** riêng cho từng mục; chưa nhập thì dùng xe tự dựng. Chọn màu sơn được cho cả xe nhập
 - Đổi ảnh bìa, sửa tên/loại/màu, mở thư mục chứa file, xóa khỏi thư viện
 - Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
@@ -19,12 +19,13 @@ Rê chuột lên xe nào thì thẻ ảnh bìa của xe đó hiện lên.
 
 ## Nhập mẫu xe 3D
 
-1. Tìm mẫu xe định dạng **.glb**, ví dụ trên [Sketchfab](https://sketchfab.com): tìm tên xe, bật bộ lọc **Downloadable**, tải bản **glTF Binary (.glb)**. Xem giấy phép của mẫu (nhiều mẫu chỉ cho dùng cá nhân).
-2. Trong Cockpit: chọn mục → nút **⋯** → **Nhập mẫu xe (.glb)…**
+1. Tìm mẫu xe, ví dụ trên [Sketchfab](https://sketchfab.com): tìm tên xe, bật bộ lọc **Downloadable**, tải bản **glTF (.zip)** hoặc **glTF Binary (.glb)**. Xem giấy phép của mẫu (nhiều mẫu chỉ cho dùng cá nhân).
+2. Trong Cockpit: chọn mục → nút **⋯** → **Nhập mẫu xe 3D (.glb, .zip)…** và chọn thẳng file tải về (không cần giải nén).
 3. Đầu xe quay ngược thì chọn **Xoay mẫu xe 180°**.
+4. Muốn đổi màu sơn: **⋯** → **Sửa** → chọn màu. Chỉ đổi được với mẫu có vật liệu sơn tên "paint"/"body" và không có ảnh livery.
 
 Mẫu xe được chép vào AppData trên máy bạn, **không đưa lên GitHub**. Nên chọn mẫu dưới ~50 MB để showroom mượt;
-hỗ trợ cả mẫu nén Draco và Meshopt.
+hỗ trợ cả mẫu nén Draco và Meshopt. Kính kiểu "transmission" được đổi sang kính trong thường cho nhẹ GPU.
 
 ---
 
@@ -90,13 +91,13 @@ Dữ liệu (ghi chú, cài đặt) nằm trong thư mục AppData nên **không
 src/
   App.tsx                  ghép mọi thứ: thư viện, chọn thẻ, bàn phím, hộp thoại
   styles.css               giao diện các bảng nổi (màu, font ở :root)
-  showroom/Showroom.tsx    cảnh 3D: phòng, sàn bóng, đèn, vòng xe trên bục xoay, thẻ khi rê chuột
+  showroom/Showroom.tsx    cảnh 3D: phòng, sàn bóng, đèn, vòng xe trên bục xoay, ảnh bìa trên tường sau
   library/
     types.ts               kiểu dữ liệu, danh mục
     useLibrary.ts          đọc/ghi thư viện (library.json), mở chương trình
-    covers.ts              ảnh bìa tự vẽ + nạp ảnh bìa người dùng chọn
+    covers.ts              ảnh bìa tự vẽ, nạp ảnh bìa người dùng chọn, ảnh nền tường sau
   showroom/Car.tsx         xe tự dựng bằng code + bảng màu sơn
-  showroom/ModelCar.tsx    nạp mẫu xe .glb, tự căn kích thước/hướng
+  showroom/ModelCar.tsx    nạp mẫu xe .glb/.gltf, tự căn kích thước/hướng, sơn lại thân xe
   components/
     TopBar.tsx             danh mục, tìm kiếm, CPU/RAM, nút Thêm, Cài đặt
     InfoPanel.tsx          tên, nút CHƠI, menu thao tác
@@ -114,7 +115,7 @@ src-tauri/
 ## 6. Tùy chỉnh nhanh
 
 - Màu nhấn: `--accent` trong `src/styles.css` và `ACCENT` trong `src/showroom/Showroom.tsx`
-- Khoảng cách xe, độ cong vòng, cỡ xe, độ cao thẻ: các hằng số đầu file `Showroom.tsx`
+- Khoảng cách xe, độ cong vòng, cỡ xe, cỡ/độ cao ảnh nền tường sau (`BACK_*`): các hằng số đầu file `Showroom.tsx`
 - Ánh sáng: hàm `Room()` trong `Showroom.tsx`
 
 ## Hành vi cửa sổ

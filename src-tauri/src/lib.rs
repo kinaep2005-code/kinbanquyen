@@ -1,4 +1,8 @@
-use std::{sync::Mutex, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Instant,
+};
 
 use serde::Serialize;
 use sysinfo::{Networks, System};
@@ -106,20 +110,72 @@ fn system_info(state: State<'_, SysState>) -> SystemInfo {
     }
 }
 
+const MAX_ZIP_BYTES: u64 = 1024 * 1024 * 1024; // giải nén tối đa 1 GB
+const MAX_ZIP_FILES: usize = 10_000;
+
+/// Giải nén file zip mẫu xe (kiểu tải từ Sketchfab) vào `dest`, trả về file .gltf/.glb nằm nông nhất.
+fn extract_model_zip(zip_path: &Path, dest: &Path) -> Result<PathBuf, String> {
+    let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("File zip lỗi: {e}"))?;
+    if archive.len() > MAX_ZIP_FILES {
+        return Err("File zip có quá nhiều file".into());
+    }
+    let mut total: u64 = 0;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        // enclosed_name() bỏ các đường dẫn nguy hiểm như "../" hoặc đường dẫn tuyệt đối
+        let Some(rel) = entry.enclosed_name() else { continue };
+        let out = dest.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        total += entry.size();
+        if total > MAX_ZIP_BYTES {
+            return Err("Mẫu xe giải nén ra quá lớn (trên 1 GB)".into());
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
+    }
+    find_model_file(dest, 0).ok_or_else(|| "Không thấy file .gltf hoặc .glb trong zip".into())
+}
+
+fn find_model_file(dir: &Path, depth: usize) -> Option<PathBuf> {
+    if depth > 4 {
+        return None;
+    }
+    let mut subdirs = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            subdirs.push(p);
+        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("gltf") || ext.eq_ignore_ascii_case("glb") {
+                return Some(p);
+            }
+        }
+    }
+    subdirs.into_iter().find_map(|d| find_model_file(&d, depth + 1))
+}
+
 /// Chép file người dùng chọn (ảnh bìa hoặc mẫu xe 3D) vào thư mục dữ liệu của app
 /// (AppData/.../covers hoặc .../models) để file vẫn còn dù bản gốc bị xóa. Trả về đường dẫn mới.
+/// Mẫu xe dạng .zip (glTF kèm texture) được giải nén vào một thư mục riêng.
 #[tauri::command]
 fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<String, String> {
     let allowed: &[&str] = match kind.as_str() {
         "covers" => &["png", "jpg", "jpeg", "webp"],
-        "models" => &["glb"],
+        "models" => &["glb", "zip"],
         _ => return Err("Loại file không hợp lệ".into()),
     };
     let safe_id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
     if safe_id.is_empty() {
         return Err("id không hợp lệ".into());
     }
-    let src = std::path::PathBuf::from(src);
+    let src = PathBuf::from(src);
     let ext = src
         .extension()
         .and_then(|e| e.to_str())
@@ -128,16 +184,30 @@ fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<S
         .ok_or_else(|| format!("Chỉ nhận file: {}", allowed.join(", ")))?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(&kind);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // Xóa file cũ của mục này; tên mới kèm thời gian để giao diện không dùng lại bản cũ trong bộ nhớ đệm
+    // Xóa file/thư mục cũ của mục này; tên mới kèm thời gian để giao diện không dùng lại bản cũ
     for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
         if entry.file_name().to_string_lossy().starts_with(&format!("{safe_id}_")) {
-            let _ = std::fs::remove_file(entry.path());
+            let p = entry.path();
+            let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
         }
     }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
+
+    if ext == "zip" {
+        let target = dir.join(format!("{safe_id}_{stamp}"));
+        std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        return match extract_model_zip(&src, &target) {
+            Ok(model) => Ok(model.to_string_lossy().into_owned()),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&target);
+                Err(e)
+            }
+        };
+    }
+
     let dest = dir.join(format!("{safe_id}_{stamp}.{ext}"));
     std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().into_owned())

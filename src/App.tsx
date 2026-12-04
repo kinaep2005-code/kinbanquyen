@@ -150,8 +150,8 @@ export default function App() {
     if (!isTauri) return notify("Nhập mẫu xe chỉ dùng được trong app");
     const p = await open({
       multiple: false,
-      title: "Chọn mẫu xe 3D (.glb)",
-      filters: [{ name: "Mẫu 3D", extensions: ["glb"] }],
+      title: "Chọn mẫu xe 3D (.glb hoặc .zip tải từ Sketchfab)",
+      filters: [{ name: "Mẫu xe 3D", extensions: ["glb", "zip"] }],
     });
     if (typeof p !== "string") return;
     try {

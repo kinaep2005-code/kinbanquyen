@@ -1,6 +1,6 @@
 [package]
 name = "cockpit"
-version = "0.3.0"
+version = "0.4.0"
 description = "Bảng điều khiển cá nhân"
 edition = "2021"
 
@@ -20,6 +20,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = "0.40"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # Các plugin chỉ dành cho máy tính (không dùng trên điện thoại)
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
