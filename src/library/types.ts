@@ -6,6 +6,9 @@ export type LibraryItem = {
   path: string; // .exe, .lnk, .url… trên máy
   type: ItemType;
   cover?: string; // đường dẫn ảnh bìa trong AppData (nếu người dùng chọn)
+  color?: string; // màu sơn xe tự dựng (mã hex)
+  model?: string; // đường dẫn mẫu xe .glb trong AppData (nếu người dùng nhập)
+  modelFlip?: boolean; // xoay mẫu xe 180° nếu đầu xe quay ngược
   addedAt: number;
   lastLaunched?: number;
 };

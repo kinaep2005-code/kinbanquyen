@@ -106,10 +106,15 @@ fn system_info(state: State<'_, SysState>) -> SystemInfo {
     }
 }
 
-/// Chép ảnh bìa người dùng chọn vào thư mục dữ liệu của app (AppData/.../covers)
-/// để ảnh vẫn còn dù file gốc bị xóa. Trả về đường dẫn mới.
+/// Chép file người dùng chọn (ảnh bìa hoặc mẫu xe 3D) vào thư mục dữ liệu của app
+/// (AppData/.../covers hoặc .../models) để file vẫn còn dù bản gốc bị xóa. Trả về đường dẫn mới.
 #[tauri::command]
-fn save_cover(app: AppHandle, id: String, src: String) -> Result<String, String> {
+fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<String, String> {
+    let allowed: &[&str] = match kind.as_str() {
+        "covers" => &["png", "jpg", "jpeg", "webp"],
+        "models" => &["glb"],
+        _ => return Err("Loại file không hợp lệ".into()),
+    };
     let safe_id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
     if safe_id.is_empty() {
         return Err("id không hợp lệ".into());
@@ -119,20 +124,20 @@ fn save_cover(app: AppHandle, id: String, src: String) -> Result<String, String>
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
-        .filter(|e| ["png", "jpg", "jpeg", "webp"].contains(&e.as_str()))
-        .ok_or("Chỉ nhận ảnh png, jpg, webp")?;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("covers");
+        .filter(|e| allowed.contains(&e.as_str()))
+        .ok_or_else(|| format!("Chỉ nhận file: {}", allowed.join(", ")))?;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(&kind);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // Tên file kèm thời gian để giao diện không dùng lại ảnh cũ trong bộ nhớ đệm
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    // Xóa file cũ của mục này; tên mới kèm thời gian để giao diện không dùng lại bản cũ trong bộ nhớ đệm
     for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
         if entry.file_name().to_string_lossy().starts_with(&format!("{safe_id}_")) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
     let dest = dir.join(format!("{safe_id}_{stamp}.{ext}"));
     std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().into_owned())
@@ -172,7 +177,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(SysState(Mutex::new(Monitor::new())))
-        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_cover])
+        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_asset])
         .setup(|app| {
             // --- Biểu tượng dưới khay hệ thống ---
             let show = MenuItem::with_id(app, "show", "Mở Cockpit", true, None::<&str>)?;

@@ -116,7 +116,7 @@ export default function App() {
     [entries, openAdd, launchItem],
   );
 
-  const submitDialog = async (data: { name: string; path: string; type: ItemType }) => {
+  const submitDialog = async (data: { name: string; path: string; type: ItemType; color?: string }) => {
     if (dialog.editing) {
       await lib.update(dialog.editing.id, data);
     } else {
@@ -139,10 +139,28 @@ export default function App() {
     });
     if (typeof p !== "string") return;
     try {
-      const dest = await invoke<string>("save_cover", { id: item.id, src: p });
+      const dest = await invoke<string>("save_asset", { kind: "covers", id: item.id, src: p });
       await lib.update(item.id, { cover: dest });
     } catch (e) {
       notify(`Không đổi được ảnh bìa: ${e}`);
+    }
+  };
+
+  const changeModel = async (item: LibraryItem) => {
+    if (!isTauri) return notify("Nhập mẫu xe chỉ dùng được trong app");
+    const p = await open({
+      multiple: false,
+      title: "Chọn mẫu xe 3D (.glb)",
+      filters: [{ name: "Mẫu 3D", extensions: ["glb"] }],
+    });
+    if (typeof p !== "string") return;
+    try {
+      notify("Đang chép mẫu xe…");
+      const dest = await invoke<string>("save_asset", { kind: "models", id: item.id, src: p });
+      await lib.update(item.id, { model: dest, modelFlip: false });
+      notify(`Đã gắn mẫu xe cho ${item.name}`);
+    } catch (e) {
+      notify(`Không nhập được mẫu xe: ${e}`);
     }
   };
 
@@ -189,6 +207,9 @@ export default function App() {
             onLaunch={() => selItem && launchItem(selItem)} onAdd={openAdd}
             onEdit={() => selItem && setDialog({ open: true, editing: selItem })}
             onCover={() => selItem && changeCover(selItem)}
+            onModel={() => selItem && changeModel(selItem)}
+            onModelFlip={() => selItem && lib.update(selItem.id, { modelFlip: !selItem.modelFlip })}
+            onModelReset={() => selItem && lib.update(selItem.id, { model: undefined, modelFlip: undefined })}
             onReveal={() => selItem && lib.reveal(selItem).catch((e) => notify(`Không mở được thư mục: ${e}`))}
             onRemove={() => selItem && lib.remove(selItem.id).then(() => notify(`Đã xóa ${selItem.name} khỏi thư viện`))} />
         )}
@@ -196,7 +217,7 @@ export default function App() {
         <div className="hint">
           {query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
-            : "← → hoặc lăn chuột để chọn · Enter / nháy đúp để mở"}
+            : "Rê chuột lên xe để xem · bấm để chọn · nháy đúp hoặc Enter để mở"}
         </div>
 
         <MiniPlayer notify={notify} />

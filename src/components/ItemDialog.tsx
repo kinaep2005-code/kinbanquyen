@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "../lib/env";
 import { TYPE_LABEL, type ItemType, type LibraryItem } from "../library/types";
+import { CAR_COLORS, defaultCarColor } from "../showroom/Car";
 
 type Props = {
   open: boolean;
   editing: LibraryItem | null; // null = thêm mới
   onClose: () => void;
-  onSubmit: (data: { name: string; path: string; type: ItemType }) => void;
+  onSubmit: (data: { name: string; path: string; type: ItemType; color?: string }) => void;
 };
 
 const nameFromPath = (p: string) =>
@@ -18,12 +19,14 @@ export function ItemDialog({ open: isOpen, editing, onClose, onSubmit }: Props) 
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
   const [type, setType] = useState<ItemType>("game");
+  const [color, setColor] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!isOpen) return;
     setName(editing?.name ?? "");
     setPath(editing?.path ?? "");
     setType(editing?.type ?? "game");
+    setColor(editing?.color);
   }, [isOpen, editing]);
 
   useEffect(() => {
@@ -52,7 +55,7 @@ export function ItemDialog({ open: isOpen, editing, onClose, onSubmit }: Props) 
 
   return (
     <div className="modal-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="modal" onSubmit={(e) => { e.preventDefault(); if (valid) onSubmit({ name: name.trim(), path: path.trim(), type }); }}>
+      <form className="modal" onSubmit={(e) => { e.preventDefault(); if (valid) onSubmit({ name: name.trim(), path: path.trim(), type, color }); }}>
         <h2 className="modal-title">{editing ? "Sửa mục" : "Thêm vào thư viện"}</h2>
 
         <label className="field">
@@ -78,6 +81,20 @@ export function ItemDialog({ open: isOpen, editing, onClose, onSubmit }: Props) 
                 {TYPE_LABEL[t]}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="field">
+          <span className="field-label">Màu sơn xe</span>
+          <div className="swatches" role="radiogroup">
+            {CAR_COLORS.map((c) => {
+              const current = color ?? (editing ? defaultCarColor(editing.id + editing.name) : undefined);
+              return (
+                <button type="button" key={c.id} role="radio" aria-checked={current === c.hex} aria-label={c.label} title={c.label}
+                  className={`swatch ${current === c.hex ? "is-active" : ""}`} style={{ background: c.hex }}
+                  onClick={() => setColor(c.hex)} />
+              );
+            })}
           </div>
         </div>
 

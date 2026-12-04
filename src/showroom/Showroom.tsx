@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { MeshReflectorMaterial } from "@react-three/drei";
+import { Billboard, Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
+import { Car, defaultCarColor } from "./Car";
+import { ModelCar } from "./ModelCar";
 import * as THREE from "three";
 import type { LibraryItem } from "../library/types";
 import { addCardTexture, loadCoverTexture } from "../library/covers";
@@ -8,17 +10,20 @@ import { addCardTexture, loadCoverTexture } from "../library/covers";
 export type Entry = LibraryItem | "add";
 
 /* Kích thước cảnh (đơn vị 3D ~ mét) */
-const STEP = 0.43; // góc giữa 2 thẻ (radian)
-const R = 7.5; // bán kính vòng trưng bày (như bàn xoay trong showroom)
-const FRONT_Z = -2.5; // vị trí thẻ đang chọn
-const CZ = FRONT_Z - R; // tâm vòng nằm phía sau → các thẻ hai bên lùi dần vào trong
-const CARD_W = 1.6;
-const CARD_H = 2.4;
-const CARD_D = 0.06;
-const PEDESTAL_H = 0.2;
+const STEP = 0.42; // góc giữa 2 xe (radian)
+const R = 14; // bán kính vòng trưng bày
+const FRONT_Z = -2.5; // vị trí xe đang chọn
+const CZ = FRONT_Z - R; // tâm vòng nằm phía sau → xe hai bên lùi dần vào trong
+const CAR_SCALE = 0.74;
+const CAR_YAW = -0.62; // góc 3/4 nhìn từ đầu xe
+const PLATFORM_R = 2.0;
+const PLATFORM_H = 0.12;
+const CARD_W = 1.3;
+const CARD_H = 1.95;
+const CARD_Y = 2.55; // độ cao thẻ hiện ra phía trên xe
 const ACCENT = new THREE.Color("#e10a1e");
 
-const entryKey = (e: Entry) => (e === "add" ? "add" : `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`);
+const entryKey = (e: Entry) => (e === "add" ? "add" : `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`); // màu xe không ảnh hưởng ảnh bìa
 
 let fontsPromise: Promise<unknown> | null = null;
 const fontsReady = () =>
@@ -51,7 +56,7 @@ function useCover(entry: Entry) {
   return tex;
 }
 
-type CardProps = {
+type SlotProps = {
   entry: Entry;
   index: number;
   offset: React.RefObject<number>;
@@ -60,37 +65,68 @@ type CardProps = {
   onActivate: () => void;
 };
 
-function Card({ entry, index, offset, selected, onSelect, onActivate }: CardProps) {
+/** Thẻ ảnh bìa hiện lên phía trên xe khi rê chuột (luôn quay mặt về camera). */
+function HoverCard({ texture, show }: { texture: THREE.Texture | null; show: boolean }) {
+  const ref = useRef<THREE.Group>(null!);
+  const mat = useRef<THREE.MeshBasicMaterial>(null!);
+  const frame = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame((_, dt) => {
+    const g = ref.current;
+    const k = THREE.MathUtils.damp(g.scale.x, show ? 1 : 0.001, 9, dt);
+    g.scale.setScalar(k);
+    g.position.y = CARD_Y - (1 - k) * 0.6;
+    g.visible = k > 0.01;
+    mat.current.opacity = k;
+    frame.current.opacity = k * 0.9;
+  });
+  return (
+    <Billboard>
+      <group ref={ref} scale={0.001}>
+        <mesh position-z={-0.01}>
+          <planeGeometry args={[CARD_W + 0.06, CARD_H + 0.06]} />
+          <meshBasicMaterial ref={frame} color={ACCENT} transparent toneMapped={false} />
+        </mesh>
+        <mesh>
+          <planeGeometry args={[CARD_W, CARD_H]} />
+          <meshBasicMaterial ref={mat} map={texture} transparent toneMapped={false} />
+        </mesh>
+      </group>
+    </Billboard>
+  );
+}
+
+/** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm") + thẻ hiện khi rê chuột. */
+function Slot({ entry, index, offset, selected, onSelect, onActivate }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
-  const card = useRef<THREE.Group>(null!);
-  const front = useRef<THREE.MeshStandardMaterial>(null!);
+  const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
   const [hovered, setHovered] = useState(false);
   const texture = useCover(entry);
-  const baseY = PEDESTAL_H + 0.08 + CARD_H / 2;
+  const isAdd = entry === "add";
+  const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
 
-  useFrame((state, dt) => {
+  useFrame((_, dt) => {
     const rel = index - offset.current;
     const g = root.current;
-    g.visible = Math.abs(rel) < 7.5;
-    if (!g.visible) return;
-
+    // luôn cập nhật vị trí, kể cả xe đang ẩn (xe ẩn vẫn bắt được chuột nếu nằm sai chỗ)
     const th = rel * STEP;
     g.position.set(R * Math.sin(th), 0, CZ + R * Math.cos(th));
-    g.rotation.y = th * 0.55;
+    g.rotation.y = th * 0.5;
+    g.visible = Math.abs(rel) < 6.5;
+    if (!g.visible) return;
 
-    const t = state.clock.elapsedTime;
-    const lift = selected ? 0.16 + Math.sin(t * 1.4) * 0.035 : hovered ? 0.07 : 0;
-    card.current.position.y = THREE.MathUtils.damp(card.current.position.y, baseY + lift, 6, dt);
-    card.current.rotation.y = THREE.MathUtils.damp(card.current.rotation.y, selected ? Math.sin(t * 0.6) * 0.06 : 0, 4, dt);
-
-    const bright = selected ? 1 : hovered ? 0.9 : Math.max(0.35, 0.78 - Math.abs(rel) * 0.09);
-    const c = front.current.color;
-    c.setScalar(THREE.MathUtils.damp(c.r, bright, 6, dt));
-    ring.current.opacity = THREE.MathUtils.damp(ring.current.opacity, selected ? 1 : 0.12, 6, dt);
+    // xe đang chọn: bục xoay chậm; xe khác: quay về góc 3/4
+    const t = turntable.current;
+    if (selected) t.rotation.y += dt * 0.25;
+    else {
+      const base = CAR_YAW + Math.round((t.rotation.y - CAR_YAW) / (Math.PI * 2)) * Math.PI * 2;
+      t.rotation.y = THREE.MathUtils.damp(t.rotation.y, base, 3, dt);
+    }
+    ring.current.opacity = THREE.MathUtils.damp(ring.current.opacity, selected ? 1 : hovered ? 0.55 : 0.1, 6, dt);
   });
 
   const over = (e: ThreeEvent<PointerEvent>) => {
+    if (!root.current.visible) return;
     e.stopPropagation();
     setHovered(true);
     document.body.style.cursor = "pointer";
@@ -103,33 +139,40 @@ function Card({ entry, index, offset, selected, onSelect, onActivate }: CardProp
 
   return (
     <group ref={root}>
-      <group ref={card} position-y={baseY}>
-        <mesh
-          onClick={(e) => { e.stopPropagation(); if (selected) { if (entry === "add") onActivate(); } else onSelect(); }}
-          onDoubleClick={(e) => { e.stopPropagation(); onActivate(); }}
-          onPointerOver={over}
-          onPointerOut={out}
-        >
-          <boxGeometry args={[CARD_W, CARD_H, CARD_D]} />
-          <meshStandardMaterial attach="material-0" color="#1a1a1e" metalness={0.6} roughness={0.4} />
-          <meshStandardMaterial attach="material-1" color="#1a1a1e" metalness={0.6} roughness={0.4} />
-          <meshStandardMaterial attach="material-2" color="#1a1a1e" metalness={0.6} roughness={0.4} />
-          <meshStandardMaterial attach="material-3" color="#1a1a1e" metalness={0.6} roughness={0.4} />
-          <meshStandardMaterial attach="material-4" ref={front} map={texture} roughness={0.4} metalness={0.05}
-            emissive="#ffffff" emissiveMap={texture} emissiveIntensity={0.1} color="#999" />
-          <meshStandardMaterial attach="material-5" color="#0c0c0e" metalness={0.5} roughness={0.6} />
+      <group
+        onClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); if (selected) { if (isAdd) onActivate(); } else onSelect(); }}
+        onDoubleClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); onActivate(); }}
+        onPointerOver={over}
+        onPointerOut={out}
+      >
+        <group ref={turntable} rotation-y={CAR_YAW}>
+          {/* bục xoay */}
+          <mesh position-y={PLATFORM_H / 2}>
+            <cylinderGeometry args={[PLATFORM_R, PLATFORM_R + 0.08, PLATFORM_H, 64]} />
+            <meshStandardMaterial color="#121215" metalness={0.85} roughness={0.32} />
+          </mesh>
+          {isAdd ? (
+            <mesh position-y={1.35}>
+              <boxGeometry args={[1.0, 1.5, 0.04]} />
+              <meshBasicMaterial map={texture} toneMapped={false} />
+            </mesh>
+          ) : (
+            <group position-y={PLATFORM_H} scale={CAR_SCALE}>
+              {entry.model ? <ModelCar path={entry.model} flip={!!entry.modelFlip} fallbackColor={color} /> : <Car color={color} />}
+            </group>
+          )}
+        </group>
+        <mesh position-y={PLATFORM_H + 0.003} rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[PLATFORM_R - 0.1, PLATFORM_R - 0.02, 96]} />
+          <meshBasicMaterial ref={ring} color={ACCENT} transparent opacity={0.1} toneMapped={false} />
+        </mesh>
+        {/* bóng mờ dưới xe */}
+        <mesh position-y={PLATFORM_H + 0.002} rotation-x={-Math.PI / 2}>
+          <circleGeometry args={[1.9, 48]} />
+          <meshBasicMaterial color="#000" transparent opacity={0.45} depthWrite={false} />
         </mesh>
       </group>
-
-      {/* bục trưng bày */}
-      <mesh position-y={PEDESTAL_H / 2}>
-        <cylinderGeometry args={[0.66, 0.74, PEDESTAL_H, 48]} />
-        <meshStandardMaterial color="#141417" metalness={0.85} roughness={0.3} />
-      </mesh>
-      <mesh position-y={PEDESTAL_H + 0.002} rotation-x={-Math.PI / 2}>
-        <ringGeometry args={[0.58, 0.64, 64]} />
-        <meshBasicMaterial ref={ring} color={ACCENT} transparent opacity={0.12} toneMapped={false} />
-      </mesh>
+      {!isAdd && <HoverCard texture={texture} show={hovered} />}
     </group>
   );
 }
@@ -137,12 +180,12 @@ function Card({ entry, index, offset, selected, onSelect, onActivate }: CardProp
 function Carousel({ entries, selected, onSelect, onActivate }: Omit<Props, "active">) {
   const offset = useRef(selected);
   useFrame((_, dt) => {
-    offset.current = THREE.MathUtils.damp(offset.current, selected, 7, dt);
+    offset.current = THREE.MathUtils.damp(offset.current, selected, 5, dt);
   });
   return (
     <>
       {entries.map((e, i) => (
-        <Card key={e === "add" ? "add" : e.id} entry={e} index={i} offset={offset} selected={i === selected}
+        <Slot key={e === "add" ? "add" : e.id} entry={e} index={i} offset={offset} selected={i === selected}
           onSelect={() => onSelect(i)} onActivate={() => onActivate(i)} />
       ))}
     </>
@@ -152,10 +195,10 @@ function Carousel({ entries, selected, onSelect, onActivate }: Omit<Props, "acti
 /** Camera nghiêng nhẹ theo chuột cho cảm giác chiều sâu. */
 function CameraRig() {
   const { camera, pointer } = useThree();
-  const look = useMemo(() => new THREE.Vector3(0, 1.5, FRONT_Z), []);
+  const look = useMemo(() => new THREE.Vector3(0, 1.25, FRONT_Z), []);
   useFrame((_, dt) => {
     camera.position.x = THREE.MathUtils.damp(camera.position.x, pointer.x * 0.35, 3, dt);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, 1.75 + pointer.y * 0.15, 3, dt);
+    camera.position.y = THREE.MathUtils.damp(camera.position.y, 2.6 + pointer.y * 0.15, 3, dt);
     camera.lookAt(look);
   });
   return null;
@@ -176,11 +219,11 @@ function glowTexture(inner: string, outer = "rgba(0,0,0,0)") {
   return t;
 }
 
-/** Phòng trưng bày: sàn bóng, tường sau có vệt đèn, đèn rọi vào thẻ đang chọn. */
+/** Phòng trưng bày: sàn bóng, tường sau có vệt đèn, đèn rọi vào xe đang chọn. */
 function Room() {
   const target = useMemo(() => {
     const o = new THREE.Object3D();
-    o.position.set(0, 1.4, FRONT_Z);
+    o.position.set(0, 0.6, FRONT_Z);
     return o;
   }, []);
   const pool = useMemo(() => glowTexture("rgba(255,244,230,0.55)"), []);
@@ -189,14 +232,21 @@ function Room() {
   return (
     <>
       <color attach="background" args={["#060608"]} />
-      <fog attach="fog" args={["#060608", 9, 26]} />
+      <fog attach="fog" args={["#060608", 12, 34]} />
 
-      <ambientLight intensity={0.55} />
-      <hemisphereLight args={["#aab3c5", "#050507", 0.6]} />
-      <directionalLight position={[0, 3, 8]} intensity={0.9} />
+      {/* nguồn phản chiếu trên sơn xe, tạo ngay trong app (không tải gì từ mạng) */}
+      <Environment resolution={256} frames={1}>
+        <Lightformer form="rect" intensity={2.2} position={[0, 6, 0]} rotation-x={Math.PI / 2} scale={[12, 3, 1]} />
+        <Lightformer form="rect" intensity={1.4} position={[-7, 2.5, 1]} rotation-y={Math.PI / 2} scale={[6, 2.5, 1]} />
+        <Lightformer form="rect" intensity={1.4} position={[7, 2.5, 1]} rotation-y={-Math.PI / 2} scale={[6, 2.5, 1]} />
+        <Lightformer form="rect" intensity={1} position={[0, 2, 8]} rotation-y={Math.PI} scale={[10, 2, 1]} />
+        <Lightformer form="rect" intensity={1.2} color="#e10a1e" position={[0, 1.2, -9]} scale={[16, 0.6, 1]} />
+      </Environment>
+      <ambientLight intensity={0.25} />
+      <hemisphereLight args={["#aab3c5", "#050507", 0.4]} />
       <primitive object={target} />
-      <spotLight position={[0, 7.5, FRONT_Z + 2.5]} target={target} angle={0.38} penumbra={0.8}
-        intensity={200} distance={22} decay={2} color="#fff1e0" />
+      <spotLight position={[0, 8, FRONT_Z + 2]} target={target} angle={0.42} penumbra={0.8}
+        intensity={220} distance={22} decay={2} color="#fff1e0" />
       <pointLight position={[-7, 2.2, -6]} intensity={30} distance={16} color="#e10a1e" />
       <pointLight position={[7, 2.2, -6]} intensity={22} distance={16} color="#3b5bff" />
 
@@ -209,13 +259,13 @@ function Room() {
 
       {/* vùng sáng dưới thẻ đang chọn */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.004, FRONT_Z]}>
-        <planeGeometry args={[6, 6]} />
+        <planeGeometry args={[8.5, 8.5]} />
         <meshBasicMaterial map={pool} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </mesh>
 
       {/* quầng sáng đỏ phía sau */}
-      <mesh position={[0, 2.2, FRONT_Z - 4]}>
-        <planeGeometry args={[14, 8]} />
+      <mesh position={[0, 2.4, FRONT_Z - 6]}>
+        <planeGeometry args={[20, 10]} />
         <meshBasicMaterial map={halo} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0.5} />
       </mesh>
 
@@ -253,7 +303,7 @@ export function Showroom({ active, ...rest }: Props) {
       frameloop={active ? "always" : "demand"}
       dpr={[1, 1.5]}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      camera={{ position: [0, 1.75, FRONT_Z + 6.6], fov: 44, near: 0.1, far: 60 }}
+      camera={{ position: [0, 2.6, FRONT_Z + 10.5], fov: 40, near: 0.1, far: 80 }}
     >
       <Room />
       <Carousel {...rest} />

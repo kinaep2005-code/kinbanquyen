@@ -9,12 +9,15 @@ type Props = {
   onAdd: () => void;
   onEdit: () => void;
   onCover: () => void;
+  onModel: () => void;
+  onModelFlip: () => void;
+  onModelReset: () => void;
   onReveal: () => void;
   onRemove: () => void;
 };
 
 /** Bảng thông tin góc dưới trái: tên, loại, nút CHƠI và menu thao tác. */
-export function InfoPanel({ item, position, onLaunch, onAdd, onEdit, onCover, onReveal, onRemove }: Props) {
+export function InfoPanel({ item, position, onLaunch, onAdd, onEdit, onCover, onModel, onModelFlip, onModelReset, onReveal, onRemove }: Props) {
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -74,7 +77,10 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onEdit, onCover, on
         {menu && (
           <div className="menu" role="menu">
             <button role="menuitem" onClick={run(onCover)}>Đổi ảnh bìa</button>
-            <button role="menuitem" onClick={run(onEdit)}>Sửa tên, loại</button>
+            <button role="menuitem" onClick={run(onModel)}>{item.model ? "Đổi mẫu xe (.glb)…" : "Nhập mẫu xe (.glb)…"}</button>
+            {item.model && <button role="menuitem" onClick={run(onModelFlip)}>Xoay mẫu xe 180°</button>}
+            {item.model && <button role="menuitem" onClick={run(onModelReset)}>Dùng lại xe mặc định</button>}
+            <button role="menuitem" onClick={run(onEdit)}>Sửa tên, loại, màu xe</button>
             <button role="menuitem" onClick={run(onReveal)}>Mở thư mục chứa file</button>
             <button role="menuitem" className="danger"
               onClick={() => (confirmDel ? run(onRemove)() : setConfirmDel(true))}>

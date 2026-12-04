@@ -1,19 +1,30 @@
 # Cockpit
 
 Launcher cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + Three.js**.
-Giao diện **Showroom 3D**: game, app và công cụ được trưng bày như xe trong showroom: bục xoay, sàn bóng, đèn rọi.
+Giao diện **Showroom 3D**: mỗi game, app, công cụ là một chiếc xe đứng trên bục xoay, sàn bóng, đèn rọi.
+Rê chuột lên xe nào thì thẻ ảnh bìa của xe đó hiện lên.
 
 ![Showroom](docs/screenshot-showroom.png)
 
-**Đã có (v0.2.0):**
+**Đã có (v0.3.0):**
 - Thư viện game / ứng dụng / công cụ: thêm từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
-- Bấm **CHƠI** (hoặc Enter, nháy đúp vào thẻ) để mở; game mở xong thì Cockpit tự thu nhỏ
-- Đổi ảnh bìa, sửa tên/loại, mở thư mục chứa file, xóa khỏi thư viện
-- Dữ liệu lưu trong AppData nên còn nguyên khi cập nhật
+- Mỗi mục là một chiếc xe; **rê chuột** để hiện thẻ, **bấm** để chọn (bục xoay, đèn rọi), **nháy đúp / Enter / CHƠI** để mở
+- **Nhập mẫu xe 3D (.glb)** riêng cho từng mục; chưa nhập thì dùng xe tự dựng, chọn được màu sơn
+- Đổi ảnh bìa, sửa tên/loại/màu, mở thư mục chứa file, xóa khỏi thư viện
+- Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
 **Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game; tự quét game Steam/Epic.
+
+## Nhập mẫu xe 3D
+
+1. Tìm mẫu xe định dạng **.glb**, ví dụ trên [Sketchfab](https://sketchfab.com): tìm tên xe, bật bộ lọc **Downloadable**, tải bản **glTF Binary (.glb)**. Xem giấy phép của mẫu (nhiều mẫu chỉ cho dùng cá nhân).
+2. Trong Cockpit: chọn mục → nút **⋯** → **Nhập mẫu xe (.glb)…**
+3. Đầu xe quay ngược thì chọn **Xoay mẫu xe 180°**.
+
+Mẫu xe được chép vào AppData trên máy bạn, **không đưa lên GitHub**. Nên chọn mẫu dưới ~50 MB để showroom mượt;
+hỗ trợ cả mẫu nén Draco và Meshopt.
 
 ---
 
@@ -79,11 +90,13 @@ Dữ liệu (ghi chú, cài đặt) nằm trong thư mục AppData nên **không
 src/
   App.tsx                  ghép mọi thứ: thư viện, chọn thẻ, bàn phím, hộp thoại
   styles.css               giao diện các bảng nổi (màu, font ở :root)
-  showroom/Showroom.tsx    cảnh 3D: phòng, sàn bóng, đèn, vòng thẻ trên bục
+  showroom/Showroom.tsx    cảnh 3D: phòng, sàn bóng, đèn, vòng xe trên bục xoay, thẻ khi rê chuột
   library/
     types.ts               kiểu dữ liệu, danh mục
     useLibrary.ts          đọc/ghi thư viện (library.json), mở chương trình
     covers.ts              ảnh bìa tự vẽ + nạp ảnh bìa người dùng chọn
+  showroom/Car.tsx         xe tự dựng bằng code + bảng màu sơn
+  showroom/ModelCar.tsx    nạp mẫu xe .glb, tự căn kích thước/hướng
   components/
     TopBar.tsx             danh mục, tìm kiếm, CPU/RAM, nút Thêm, Cài đặt
     InfoPanel.tsx          tên, nút CHƠI, menu thao tác
@@ -92,7 +105,7 @@ src/
     SettingsDrawer.tsx, TitleBar.tsx
   lib/                     updater, autostart, số liệu hệ thống, tiện ích
 src-tauri/
-  src/lib.rs               khay hệ thống, plugin, lệnh system_stats / save_cover
+  src/lib.rs               khay hệ thống, plugin, lệnh system_stats / save_asset
   tauri.conf.json          cấu hình cửa sổ, updater, quyền đọc ảnh bìa
   capabilities/default.json  quyền của giao diện
 .github/workflows/release.yml
@@ -101,7 +114,7 @@ src-tauri/
 ## 6. Tùy chỉnh nhanh
 
 - Màu nhấn: `--accent` trong `src/styles.css` và `ACCENT` trong `src/showroom/Showroom.tsx`
-- Khoảng cách, độ cong vòng thẻ: `STEP`, `R` đầu file `Showroom.tsx`
+- Khoảng cách xe, độ cong vòng, cỡ xe, độ cao thẻ: các hằng số đầu file `Showroom.tsx`
 - Ánh sáng: hàm `Room()` trong `Showroom.tsx`
 
 ## Hành vi cửa sổ
