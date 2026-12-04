@@ -344,6 +344,7 @@ pub fn run() {
             accounts::account_reveal_password,
             accounts::account_copy_password,
             accounts::riot_sign_in,
+            accounts::riot_client_running,
             accounts::riot_open_client
         ])
         .setup(|app| {

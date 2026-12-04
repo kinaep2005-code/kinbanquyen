@@ -73,6 +73,67 @@ function lightenGlass(root: THREE.Object3D) {
   });
 }
 
+/** Vị trí cụm đèn pha (trái, phải) và đèn hậu (trái, phải) trong hệ tọa độ xe đã chuẩn hóa. */
+export type LightSpots = { head: THREE.Vector3[]; tail: THREE.Vector3[]; found: boolean };
+
+const LIGHT_NAME = /light|lamp|\bled|drl|lens|xenon|bulb|blinker|indicator|scheinwerfer/i;
+const NOT_LIGHT = /bucket|interior|cabin|dash|mirror|window|brake_?disc/i;
+
+function median(a: number[]) {
+  if (!a.length) return 0;
+  const s = [...a].sort((x, y) => x - y);
+  return s[Math.floor(s.length / 2)];
+}
+function pct(a: number[], p: number) {
+  const s = [...a].sort((x, y) => x - y);
+  return s[Math.min(s.length - 1, Math.floor(s.length * p))];
+}
+
+/**
+ * Tìm cụm đèn trên mẫu xe: lấy các mảnh có tên (mesh/vật liệu) giống đèn hoặc vật liệu tự phát sáng,
+ * gom đỉnh ở 22% đầu xe / đuôi xe, chia trái/phải rồi lấy điểm giữa của từng cụm.
+ * Không tìm thấy thì ước lượng theo khung xe.
+ */
+function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
+  const L = size.x / 2;
+  const front = L - size.x * 0.22;
+  const pts = { hl: [] as THREE.Vector3[], hr: [] as THREE.Vector3[], tl: [] as THREE.Vector3[], tr: [] as THREE.Vector3[] };
+  const v = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry?.attributes.position) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    const names = `${m.name} ${m.parent?.name ?? ""} ${mats.map((x) => x?.name ?? "").join(" ")}`;
+    const glowing = mats.some((x) => {
+      const s = x as THREE.MeshStandardMaterial;
+      return !!s.emissive && (s.emissive.r + s.emissive.g + s.emissive.b > 0.6 || !!s.emissiveMap);
+    });
+    if (!(LIGHT_NAME.test(names) || glowing) || NOT_LIGHT.test(names)) return;
+    const pos = m.geometry.attributes.position;
+    const step = Math.max(1, Math.floor(pos.count / 6000));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (Math.abs(v.z) < size.z * 0.12) continue; // bỏ phần giữa (logo, đèn phanh trên cao…)
+      if (v.x > front) (v.z > 0 ? pts.hl : pts.hr).push(v.clone());
+      else if (v.x < -front) (v.z > 0 ? pts.tl : pts.tr).push(v.clone());
+    }
+  });
+  const spot = (arr: THREE.Vector3[], head: boolean, z: number) => {
+    if (arr.length < 12) {
+      return new THREE.Vector3(head ? L : -L, size.y * (head ? 0.42 : 0.56), z * size.z * 0.33);
+    }
+    const xs = arr.map((p) => p.x);
+    return new THREE.Vector3(head ? pct(xs, 0.9) : pct(xs, 0.1), median(arr.map((p) => p.y)), median(arr.map((p) => p.z)));
+  };
+  const found = pts.hl.length >= 12 && pts.hr.length >= 12;
+  return {
+    head: [spot(pts.hl, true, 1), spot(pts.hr, true, -1)],
+    tail: [spot(pts.tl, false, 1), spot(pts.tr, false, -1)],
+    found,
+  };
+}
+
 /**
  * Đưa mẫu xe về chuẩn: thân xe nằm dọc trục x, dài TARGET_LENGTH, tâm ở giữa, bánh chạm y = 0.
  * Mẫu xe tải trên mạng mỗi cái một kiểu (đơn vị cm/m, nằm dọc trục z…), bước này làm cho chúng đồng đều.
@@ -105,6 +166,7 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   model.position.z -= center.z;
   model.position.y -= box.min.y;
   wrap.userData.size = box.getSize(new THREE.Vector3());
+  wrap.userData.lights = findLights(model, wrap.userData.size);
   return wrap;
 }
 
@@ -113,8 +175,8 @@ export function ModelCar({ path, flip, fallbackColor, onSize }: {
   path: string;
   flip: boolean;
   fallbackColor: string;
-  /** báo kích thước xe (sau khi chuẩn hóa) để đặt đèn pha, đèn hậu cho đúng chỗ */
-  onSize?: (size: THREE.Vector3 | null) => void;
+  /** báo kích thước xe và vị trí cụm đèn (sau khi chuẩn hóa) để đặt đèn pha, đèn hậu cho đúng chỗ */
+  onSize?: (info: { size: THREE.Vector3; lights: LightSpots } | null) => void;
 }) {
   const [obj, setObj] = useState<THREE.Object3D | null>(null);
   const [failed, setFailed] = useState(false);
@@ -128,7 +190,7 @@ export function ModelCar({ path, flip, fallbackColor, onSize }: {
         if (!alive) return;
         const o = normalize(gltf.scene, flip);
         setObj(o);
-        onSize?.(o.userData.size);
+        onSize?.({ size: o.userData.size, lights: o.userData.lights });
       })
       .catch((e) => {
         console.error("Không tải được mẫu xe:", e);

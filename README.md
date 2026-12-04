@@ -10,15 +10,15 @@ Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiệ
 - **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
 - Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
 - Mỗi mục là một chiếc xe; **rê chuột** để rọi đèn và hiện ảnh bìa trên tường sau, **bấm** để chọn và zoom camera vào xe (Esc / bấm ra sàn / lăn chuột để thu lại), **nháy đúp / Enter / CHƠI** để mở
-- **Màn khởi động** khi bấm CHƠI: xe ngừng xoay, quay đầu vào camera, đèn pha chớp rồi bật sáng, xe rung theo tiếng pô, camera hạ thấp đẩy vào đầu xe, viền phim đen trên dưới
-- Chuyển động mượt cho giao diện: vạch chân trượt theo tab, bảng thông tin hiện lần lượt, hộp thoại/bảng bên phải trượt vào, xe mới hiện ra nảy nhẹ
+- **Màn khởi động** khi bấm CHƠI: xe ngừng xoay, quay đầu vào camera, đèn pha (tự tìm đúng cụm đèn trên mẫu xe 3D) chớp rồi bật sáng, xe rung theo tiếng pô, camera hạ thấp đẩy vào đầu xe, viền phim đen trên dưới
+- Chuyển động mượt cho giao diện: vạch chân trượt theo tab, bảng thông tin hiện lần lượt, hộp thoại/bảng bên phải trượt vào, xe mới hiện ra nảy nhẹ; gợn sóng tại chỗ bấm, nút phát nhạc đổi hình mượt, đĩa nhạc quay/dừng êm, danh sách hiện lần lượt
 - **Trước khi chơi**: mỗi game có danh sách bước riêng, chạy trước khi mở game. Ví dụ Forza: mở Hola VPN → nhắc bấm Connect → bấm Xong là vào game. Mở ở menu ⋯ → "Trước khi chơi"
 - **Gara xe**: nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab, nhiều file một lúc), mục nào cũng chọn được; thêm mục mới thì app tự gợi ý xe ít được dùng nhất
 - Đèn rọi chỉ bật khi rê chuột lên xe và lướt theo xe đó: luồng sáng chiếu xuống bục, đèn chéo phía trước, đèn viền phía sau; xe giữ nguyên màu gốc
 - Sàn có vạch lát gạch, vòng ray đỏ nối các bục, dải đèn dẫn vào bục chính
 - Đổi ảnh bìa, sửa tên/loại/màu, mở thư mục chứa file, xóa khỏi thư viện
 - Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
-- **Tài khoản Riot**: lưu nhiều tài khoản (mật khẩu nằm trong Windows Credential Manager), bấm Đăng nhập là tự gõ vào Riot Client; không đụng file game hay Vanguard
+- **Tài khoản Riot**: lưu nhiều tài khoản (mật khẩu nằm trong Windows Credential Manager), bấm Đăng nhập là tự gõ vào Riot Client; không đụng file game hay Vanguard. Valorant/LMHT: chọn sẵn tài khoản cạnh nút CHƠI, bấm CHƠI là tự đăng nhập tài khoản đó
 - **Trình phát nhạc**: thêm file hoặc cả thư mục nhạc (file để nguyên chỗ cũ), phát ngẫu nhiên, phím media; nhạc vẫn chạy khi đang chơi game
 - **Âm thanh hiệu ứng**: tiếng pô BMW M4 thu thật: **nổ máy** khi bấm CHƠI, **rồ ga** khi bấm vào xe để zoom; tiếng bấm, lướt xe; bật/tắt, chỉnh âm lượng, hoặc đổi tiếng CHƠI sang tiếng tự tạo / file riêng (mp3, m4a, wav…) trong Cài đặt
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU

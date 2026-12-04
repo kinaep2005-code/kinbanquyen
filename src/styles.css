@@ -405,9 +405,6 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
   .play-btn, .ghost-btn { height: 42px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
 
 /* ---------- Gara: đổi xe ---------- */
 .garage { width: 360px; background: rgba(12, 12, 14, .94); backdrop-filter: blur(10px); }
@@ -722,6 +719,83 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
   animation: launchFill var(--launch-ms, 3.2s) linear both;
 }
 @keyframes launchFill { from { transform: scaleX(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---------- Chọn tài khoản Riot (cạnh nút CHƠI) ---------- */
+.acc-wrap { position: relative; display: inline-flex; }
+.acc-pick { display: inline-flex; align-items: center; gap: 8px; }
+.acc-pick.is-set { border-color: rgba(225,10,30,.55); background: rgba(225,10,30,.08); }
+.acc-pick-label { font-size: 12px; letter-spacing: .14em; color: var(--text-dim); }
+.acc-pick-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #fff; text-transform: none; letter-spacing: .02em; }
+.acc-pick-caret { opacity: .7; transition: transform .3s var(--ease-out); }
+.acc-pick[aria-expanded="true"] .acc-pick-caret { transform: rotate(180deg); }
+.acc-menu { min-width: 250px; }
+.menu-head { padding: 6px 12px 8px; font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-faint); }
+.menu button { display: flex; align-items: center; gap: 10px; }
+.menu-dot {
+  flex: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  transition: border-color .2s, box-shadow .25s, background .2s;
+}
+.menu .is-on .menu-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 42%, transparent 46%); box-shadow: 0 0 0 3px rgba(225,10,30,.2); }
+.menu-main { display: flex; flex-direction: column; min-width: 0; }
+.menu-main small { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.menu > * { animation: rise .32s var(--ease-out) both; }
+.menu > *:nth-child(2) { animation-delay: .03s; }
+.menu > *:nth-child(3) { animation-delay: .06s; }
+.menu > *:nth-child(4) { animation-delay: .09s; }
+.menu > *:nth-child(n+5) { animation-delay: .12s; }
+.riot-ask { margin: 10px 0 0; color: var(--text-dim); line-height: 1.55; }
+.riot-ask b { color: var(--text); }
+.riot-ask.small { font-size: 12.5px; color: var(--text-faint); }
+
+/* ---------- Gợn sóng khi bấm ---------- */
+.btn, .icon-btn, .ghost-btn, .mini-btn, .tab, .menu button, .track-main, .garage-row, .scan-main, .prep-chip, .acc-pick { position: relative; overflow: hidden; }
+.ripple {
+  position: absolute; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255,255,255,.26) 0, rgba(255,255,255,.1) 45%, transparent 70%);
+  transform: scale(0);
+  animation: ripple .65s var(--ease-out) forwards;
+}
+.btn-primary .ripple, .play-btn .ripple { background: radial-gradient(circle, rgba(255,255,255,.4) 0, rgba(255,255,255,.14) 45%, transparent 70%); }
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---------- Nhạc ---------- */
+@keyframes iconIn { from { opacity: 0; transform: scale(.5) rotate(-40deg); } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(70%); } }
+.mini-btn svg, .np-play svg { animation: iconIn .3s var(--ease-out) both; }
+.mini-btn { transition: background .18s, color .18s, transform .12s, box-shadow .3s; }
+.mini-btn:active:not(:disabled) { transform: scale(.9); }
+.player { transition: opacity .45s var(--ease-soft), transform .5s var(--ease-out), border-color .4s, box-shadow .4s; }
+.player:hover { transform: translateY(-2px); box-shadow: 0 14px 40px rgba(0,0,0,.5); }
+.player.is-playing { border-color: rgba(225,10,30,.35); }
+.player.is-playing .mini-btn-main { box-shadow: 0 0 0 4px rgba(225,10,30,.18), 0 0 18px rgba(225,10,30,.45); }
+.player-art { animation: spin 3.2s linear infinite; animation-play-state: paused; transition: box-shadow .4s; }
+.player-art.is-spinning { animation-play-state: running; box-shadow: 0 0 0 2px rgba(225,10,30,.35), 0 0 22px rgba(225,10,30,.35); }
+.player-art span { transition: transform .4s var(--ease-out), box-shadow .4s; }
+.player.is-playing .player-art span { transform: scale(1.15); box-shadow: 0 0 0 4px #0c0c0e, 0 0 10px var(--accent); }
+.player-title, .np-title { animation: slideUp .4s var(--ease-out) both; }
+.player-progress { transition: height .2s var(--ease-soft); }
+.player-progress span { transition: width .25s linear; }
+.np-play { transition: transform .12s, box-shadow .3s; }
+.drawer.is-open .tracks .track, .drawer.is-open .acc-list .acc, .scan-list .scan-row {
+  animation: rise .4s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 22ms + .12s);
+}
+.scan-list .scan-row { animation-delay: calc(var(--i, 0) * 18ms); }
+.track.is-on { box-shadow: inset 2px 0 0 var(--accent); }
+.track { transition: background .2s, box-shadow .25s; }
+
+/* ---------- Công tắc, ô tích ---------- */
+.switch-knob { transition: transform .35s cubic-bezier(.3, 1.5, .5, 1), background .2s; }
+.switch:active .switch-knob { width: 22px; }
+input[type="checkbox"] { accent-color: var(--accent); transition: transform .15s; }
+input[type="checkbox"]:active { transform: scale(.85); }
+.garage-row.is-active .garage-dot { animation: iconIn .35s var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

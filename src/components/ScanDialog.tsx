@@ -155,8 +155,8 @@ export function ScanDialog({ open, existing, onClose, onAdd }: Props) {
                 <input type="checkbox" checked={allOn} onChange={toggleAll} disabled={!selectable.length} />
                 <span className="scan-name">{allOn ? "Bỏ chọn" : "Chọn"} tất cả trong danh sách này</span>
               </label>
-              {visible.map((r) => (
-                <div key={r.path} role="listitem" className={`scan-row ${r.have ? "is-have" : ""} ${picked.has(r.path) && !r.have ? "is-on" : ""}`}>
+              {visible.map((r, i) => (
+                <div key={r.path} role="listitem" style={{ "--i": Math.min(i, 24) } as React.CSSProperties} className={`scan-row ${r.have ? "is-have" : ""} ${picked.has(r.path) && !r.have ? "is-on" : ""}`}>
                   <input type="checkbox" aria-label={r.name} checked={r.have || picked.has(r.path)} disabled={r.have} onChange={() => toggle(r.path)} />
                   <button type="button" className="scan-main" onClick={() => !r.have && toggle(r.path)} disabled={r.have}>
                     <span className="scan-name">{r.name}</span>

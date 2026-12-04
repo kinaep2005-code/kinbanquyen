@@ -14,18 +14,35 @@ import { MusicPanel } from "./components/MusicPanel";
 import { AccountsPanel } from "./components/AccountsPanel";
 import { PrepPanel } from "./components/PrepPanel";
 import { PrepRunner } from "./components/PrepRunner";
+import { RiotChoice } from "./components/RiotChoice";
 import { useMusic } from "./music/useMusic";
 import { useAccounts } from "./library/useAccounts";
 import { sfx, unlockAudio } from "./lib/sfx";
 import { Showroom, type Entry } from "./showroom/Showroom";
 import { useLibrary, newId } from "./library/useLibrary";
 import { pickCarFor, useGarage } from "./library/useGarage";
-import { isRiotGame, type Category, type FoundItem, type GarageCar, type ItemType, type LibraryItem } from "./library/types";
+import { isRiotGame, type Category, type FoundItem, type GarageCar, type ItemType, type LibraryItem, type RiotAccount } from "./library/types";
 import { useUpdater } from "./lib/useUpdater";
 import { useAutostart } from "./lib/useAutostart";
 import { useSystemStats } from "./lib/useSystemStats";
 import { isTauri } from "./lib/env";
 import { load, save } from "./lib/storage";
+
+/** Gợn sóng tại chỗ bấm cho các nút, tab, dòng trong danh sách. */
+const RIPPLE = ".btn, .icon-btn, .ghost-btn, .play-btn, .mini-btn, .tab, .menu button, .track-main, .garage-row, .scan-main, .prep-chip, .acc-pick";
+function ripple(e: PointerEvent) {
+  if (e.button !== 0) return;
+  const el = (e.target as HTMLElement).closest<HTMLElement>(RIPPLE);
+  if (!el || (el as HTMLButtonElement).disabled) return;
+  const r = el.getBoundingClientRect();
+  const d = Math.max(r.width, r.height) * 2.2;
+  const s = document.createElement("span");
+  s.className = "ripple";
+  s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  el.appendChild(s);
+  s.addEventListener("animationend", () => s.remove());
+  window.setTimeout(() => s.remove(), 900);
+}
 
 /** Chỉ vẽ 3D liên tục khi cửa sổ đang hiện và đang được dùng (focus hoặc có chuột). */
 function useActive() {
@@ -128,17 +145,37 @@ export default function App() {
   // màn khởi động khi bấm CHƠI: đèn xe bật, camera sà vào đầu xe, viền phim đen
   const [launch, setLaunch] = useState<{ id: string; name: string; at: number; ms: number } | null>(null);
   const launchTimer = useRef<number | undefined>(undefined);
-  const startItem = useCallback(
-    async (item: LibraryItem) => {
-      // tiếng nổ máy; game thì đợi tiếng nổ máy xong mới thu nhỏ cửa sổ
+  /**
+   * Nổ máy + màn khởi động + mở chương trình. Game Riot có chọn tài khoản:
+   * - "wait": Riot Client chưa chạy → mở game (shortcut tự mở Riot Client), đợi cửa sổ đăng nhập rồi điền TK
+   * - "now": Riot Client đang ở màn đăng nhập → điền TK trước rồi mới mở game
+   */
+  const runLaunch = useCallback(
+    async (item: LibraryItem, riot?: { acc: RiotAccount; mode: "wait" | "now" }) => {
       const ms = sfx.engine() || 3200;
       window.clearTimeout(launchTimer.current);
       setSelectedId(item.id);
       setLaunch({ id: item.id, name: item.name, at: performance.now(), ms });
       launchTimer.current = window.setTimeout(() => setLaunch(null), ms + 250);
+      const animDone = new Promise((r) => window.setTimeout(r, Math.max(600, ms - 300)));
       try {
+        if (riot?.mode === "now") {
+          notify(`Đang đăng nhập ${riot.acc.label}… đừng bấm chuột hay gõ phím vài giây`);
+          await accounts.signIn(riot.acc);
+        }
         await lib.launch(item); // màn khởi động đã hiện tên game, không cần thông báo thêm
-        if (isTauri && item.type === "game") window.setTimeout(() => getCurrentWindow().minimize(), Math.max(600, ms - 300));
+        if (riot?.mode === "wait") {
+          notify(`Đợi Riot Client để đăng nhập ${riot.acc.label}… đừng bấm chuột hay gõ phím`);
+          try {
+            await accounts.signIn(riot.acc, { launch: false });
+            notify(`Đã đăng nhập ${riot.acc.label}`);
+          } catch (e) {
+            notify(`Không tự đăng nhập được: ${e}`);
+            return; // để cửa sổ app mở cho bạn đọc lỗi
+          }
+        }
+        await animDone;
+        if (isTauri && item.type === "game") getCurrentWindow().minimize();
       } catch (e) {
         window.clearTimeout(launchTimer.current);
         setLaunch(null);
@@ -146,7 +183,19 @@ export default function App() {
         notify(`Không mở được ${item.name}: ${e}`);
       }
     },
-    [lib, notify],
+    [lib, notify, accounts],
+  );
+  const [riotAsk, setRiotAsk] = useState<{ item: LibraryItem; acc: RiotAccount } | null>(null);
+  const startItem = useCallback(
+    async (item: LibraryItem) => {
+      const acc = isTauri && isRiotGame(item) && item.account ? accounts.accounts.find((a) => a.id === item.account) : undefined;
+      if (!acc) return runLaunch(item);
+      // Riot Client đang chạy thì không biết đã đăng nhập chưa → hỏi; chưa chạy thì tự điền khi nó hiện ra
+      const running = await accounts.clientRunning().catch(() => false);
+      if (running) setRiotAsk({ item, acc });
+      else runLaunch(item, { acc, mode: "wait" });
+    },
+    [accounts, runLaunch],
   );
   // có bước "Trước khi chơi" thì chạy các bước đó trước, xong mới nổ máy và mở game
   const launchItem = useCallback(
@@ -274,6 +323,7 @@ export default function App() {
   useEffect(() => {
     const down = (e: PointerEvent) => {
       unlockAudio();
+      ripple(e);
       const el = (e.target as HTMLElement).closest("button, [role=tab], [role=menuitem], .swatch");
       if (el && !el.closest(".play-btn, [data-sfx=off]") && !(el as HTMLButtonElement).disabled) sfx.click();
     };
@@ -294,7 +344,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.defaultPrevented || running || launch || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.defaultPrevented || running || launch || riotAsk || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -303,7 +353,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, launch, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
+  }, [running, launch, riotAsk, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -342,7 +392,13 @@ export default function App() {
             onEdit={() => selItem && setDialog({ open: true, editing: selItem })}
             onCover={() => selItem && changeCover(selItem)}
             onCar={() => setPanel("cars")}
-            accountCount={selItem && isRiotGame(selItem) ? accounts.accounts.length : null}
+            riotAccounts={selItem && isRiotGame(selItem) ? accounts.accounts : null}
+            onPickAccount={(account) => {
+              if (!selItem) return;
+              lib.update(selItem.id, { account });
+              const a = accounts.accounts.find((x) => x.id === account);
+              notify(a ? `Bấm CHƠI sẽ tự đăng nhập ${a.label}` : "Đã tắt tự đăng nhập");
+            }}
             onAccounts={() => setPanel("accounts")}
             onPrep={() => setPanel("prep")}
             onReveal={() => selItem && lib.reveal(selItem).catch((e) => notify(`Không mở được thư mục: ${e}`))}
@@ -364,6 +420,9 @@ export default function App() {
       <PrepRunner item={running} openTarget={lib.openTarget}
         onCancel={() => setRunning(null)}
         onDone={(item) => { setRunning(null); startItem(item); }} />
+      <RiotChoice ask={riotAsk} onCancel={() => setRiotAsk(null)}
+        onPlay={() => { const a = riotAsk; setRiotAsk(null); if (a) runLaunch(a.item); }}
+        onSignIn={() => { const a = riotAsk; setRiotAsk(null); if (a) runLaunch(a.item, { acc: a.acc, mode: "now" }); }} />
       <AccountsPanel open={panel === "accounts"} api={accounts} onClose={closePanel} notify={notify} />
       <CarPicker item={pickerOpen ? selItem : null} cars={garage.cars} usage={carUsage}
         onClose={closePanel}

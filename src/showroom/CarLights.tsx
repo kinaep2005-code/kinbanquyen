@@ -5,6 +5,13 @@ import * as THREE from "three";
 /** Kích thước xe chuẩn (xe tự dựng): dài, cao, rộng — mẫu xe nhập vào báo kích thước thật của nó. */
 export const DEFAULT_CAR_SIZE = new THREE.Vector3(4.5, 1.3, 1.9);
 
+/** Cụm đèn của xe tự dựng (đúng chỗ các khối đèn trong Car.tsx). */
+export const DEFAULT_LIGHTS = {
+  head: [new THREE.Vector3(2.22, 0.56, 0.58), new THREE.Vector3(2.22, 0.56, -0.58)],
+  tail: [new THREE.Vector3(-2.29, 0.74, 0.62), new THREE.Vector3(-2.29, 0.74, -0.62)],
+};
+type Spots = { head: THREE.Vector3[]; tail: THREE.Vector3[] };
+
 /**
  * Nhịp "khởi động" khi bấm CHƠI, khớp với tiếng pô M4 (đề 0–1,2 s, gầm 1,2–1,8 s, rồ thêm 2,7–3 s).
  * lights: độ sáng đèn xe 0..1 (chớp 1 cái như đèn chạy ngày rồi sáng hẳn).
@@ -99,12 +106,10 @@ function beamMaterial() {
  * bánh chạm y = 0. Gồm quầng sáng ở bóng đèn, luồng sáng hắt ra trước, vũng sáng trên sàn và một đèn
  * thật chiếu sáng sàn/bục phía trước.
  */
-export function CarLights({ size, level, floorY }: { size: THREE.Vector3; level: React.RefObject<number>; floorY: number }) {
+export function CarLights({ spots, level, floorY }: { spots: Spots; level: React.RefObject<number>; floorY: number }) {
   const t = textures();
-  const L = size.x / 2;
-  const headY = Math.max(0.35, size.y * 0.42);
-  const tailY = Math.max(0.45, size.y * 0.56);
-  const zs = [size.z * 0.33, -size.z * 0.33];
+  const L = Math.max(spots.head[0].x, spots.head[1].x);
+  const headY = (spots.head[0].y + spots.head[1].y) / 2;
   const mats = useMemo(
     () => ({
       head: new THREE.SpriteMaterial({ map: t.head, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, toneMapped: false }),
@@ -144,14 +149,16 @@ export function CarLights({ size, level, floorY }: { size: THREE.Vector3; level:
     <group visible={true}>
       <primitive object={target} />
       <primitive object={spot} />
-      {zs.map((z) => (
-        <group key={z}>
-          <sprite material={mats.head} position={[L + 0.03, headY, z]} scale={1.3} renderOrder={6} />
-          <sprite material={mats.head} position={[L + 0.04, headY, z]} scale={0.42} renderOrder={6} />
-          <sprite material={mats.tail} position={[-L - 0.03, tailY, z]} scale={0.95} renderOrder={6} />
+      {spots.head.map((p, i) => (
+        <group key={`h${i}`}>
+          <sprite material={mats.head} position={[p.x + 0.03, p.y, p.z]} scale={1.1} renderOrder={6} />
+          <sprite material={mats.head} position={[p.x + 0.04, p.y, p.z]} scale={0.36} renderOrder={6} />
           {/* luồng sáng: xoay nón cho thân nón hướng ra trước (+x), chúi xuống một chút */}
-          <mesh geometry={beamGeo} material={mats.beam} position={[L, headY, z]} rotation-z={Math.PI / 2 - 0.1} renderOrder={5} />
+          <mesh geometry={beamGeo} material={mats.beam} position={[p.x, p.y, p.z]} rotation-z={Math.PI / 2 - 0.1} renderOrder={5} />
         </group>
+      ))}
+      {spots.tail.map((p, i) => (
+        <sprite key={`t${i}`} material={mats.tail} position={[p.x - 0.03, p.y, p.z]} scale={0.85} renderOrder={6} />
       ))}
       <mesh material={mats.pool} rotation-x={-Math.PI / 2} position={[L + 3.2, floorY + 0.01, 0]} renderOrder={4}>
         <planeGeometry args={[7, 3.4]} />

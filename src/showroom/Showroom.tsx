@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber"
 import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar } from "./ModelCar";
-import { CarLights, DEFAULT_CAR_SIZE, launchCurve } from "./CarLights";
+import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
 import { sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
@@ -141,7 +141,7 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
   const body = useRef<THREE.Group>(null!);
   const appear = useRef(0);
   const lights = useRef(0);
-  const [size, setSize] = useState(DEFAULT_CAR_SIZE);
+  const [spots, setSpots] = useState(DEFAULT_LIGHTS);
   const isAdd = entry === "add";
   const texture = useCover(entry, isAdd);
   const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
@@ -233,8 +233,8 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
             )
           ) : (
             <group ref={body} position-y={PLATFORM_H} scale={CAR_SCALE}>
-              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} onSize={(v) => setSize(v ?? DEFAULT_CAR_SIZE)} /> : <Car color={color} />}
-              {(launchAt !== null || selected) && <CarLights size={car ? size : DEFAULT_CAR_SIZE} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
+              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} onSize={(v) => setSpots(v ? v.lights : DEFAULT_LIGHTS)} /> : <Car color={color} />}
+              {(launchAt !== null || selected) && <CarLights spots={car ? spots : DEFAULT_LIGHTS} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
             </group>
           )}
         </group>

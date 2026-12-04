@@ -60,13 +60,23 @@ pub fn account_copy_password(app: AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Mở Riot Client (nếu chưa mở), đưa cửa sổ lên trước rồi gõ tên đăng nhập, Tab, mật khẩu, Enter.
+/// Đưa cửa sổ Riot Client lên trước rồi gõ tên đăng nhập, Tab, mật khẩu, Enter.
+/// `launch` = true (mặc định): chưa mở thì tự mở Riot Client. false: chỉ đợi cửa sổ hiện ra (dùng khi
+/// vừa bấm CHƠI Valorant, shortcut của game đang tự mở Riot Client).
 #[tauri::command]
-pub async fn riot_sign_in(id: String, username: String) -> Result<(), String> {
+pub async fn riot_sign_in(id: String, username: String, launch: Option<bool>) -> Result<(), String> {
     let password = password_of(&id)?;
-    tauri::async_runtime::spawn_blocking(move || riot::sign_in(&username, &password))
+    let launch = launch.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || riot::sign_in(&username, &password, launch))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Riot Client có đang chạy không (có cửa sổ hoặc tiến trình, kể cả đang nằm dưới khay).
+/// Chỉ xem danh sách tiến trình, không đụng vào tiến trình nào.
+#[tauri::command]
+pub fn riot_client_running() -> bool {
+    riot::client_running()
 }
 
 /// Chỉ mở Riot Client.
@@ -89,7 +99,7 @@ mod riot {
         UI::{
             Input::KeyboardAndMouse::{
                 SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
-                VK_CONTROL, VK_RETURN, VK_TAB,
+                VK_CONTROL, VK_MENU, VK_RETURN, VK_TAB,
             },
             WindowsAndMessaging::{
                 EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
@@ -218,19 +228,35 @@ mod riot {
         send(&[key(vk, false), key(vk, true)])
     }
 
-    pub fn sign_in(username: &str, password: &str) -> Result<(), String> {
+    pub fn client_running() -> bool {
+        if find_window().is_some() {
+            return true;
+        }
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let Ok(mut s) = System::new() else { return false };
+        s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        s.processes().values().any(|p| {
+            let n = p.name().to_string_lossy().to_lowercase();
+            n == "riotclientservices.exe" || n == "riot client.exe" || n == "riotclientux.exe"
+        })
+    }
+
+    pub fn sign_in(username: &str, password: &str, launch: bool) -> Result<(), String> {
         let hwnd = match find_window() {
             Some(h) => h,
             None => {
-                launch_client()?;
+                if launch {
+                    launch_client()?;
+                }
                 let start = Instant::now();
+                let limit = Duration::from_secs(if launch { 45 } else { 90 });
                 loop {
                     sleep(Duration::from_millis(500));
                     if let Some(h) = find_window() {
                         sleep(Duration::from_secs(4)); // đợi màn đăng nhập hiện xong
                         break h;
                     }
-                    if start.elapsed() > Duration::from_secs(45) {
+                    if start.elapsed() > limit {
                         return Err("Đợi Riot Client quá lâu, thử lại sau khi nó mở xong".into());
                     }
                 }
@@ -242,7 +268,13 @@ mod riot {
             }
             SetForegroundWindow(hwnd);
         }
-        sleep(Duration::from_millis(600));
+        sleep(Duration::from_millis(400));
+        if unsafe { GetForegroundWindow() } != hwnd {
+            // Windows không cho app đang ở dưới đổi cửa sổ trên cùng; nhấn nhả phím Alt một cái là được phép
+            let _ = send(&[key(VK_MENU, false), key(VK_MENU, true)]);
+            unsafe { SetForegroundWindow(hwnd) };
+        }
+        sleep(Duration::from_millis(500));
         guard(hwnd).map_err(|_| "Không đưa được Riot Client lên trên cùng. Bấm vào cửa sổ Riot Client rồi thử lại.".to_string())?;
 
         // ô tên đăng nhập được chọn sẵn khi mở màn đăng nhập
@@ -262,7 +294,10 @@ mod riot {
     pub fn launch_client() -> Result<(), String> {
         Err("Chỉ dùng được trên Windows".into())
     }
-    pub fn sign_in(_username: &str, _password: &str) -> Result<(), String> {
+    pub fn client_running() -> bool {
+        false
+    }
+    pub fn sign_in(_username: &str, _password: &str, _launch: bool) -> Result<(), String> {
         Err("Chỉ dùng được trên Windows".into())
     }
 }

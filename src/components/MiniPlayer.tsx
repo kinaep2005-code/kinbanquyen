@@ -15,19 +15,19 @@ export function MiniPlayer({ music, onOpen }: { music: Music; onOpen: () => void
   const pct = duration ? Math.min(100, (time / duration) * 100) : 0;
 
   return (
-    <div className="player">
+    <div className={`player ${playing ? "is-playing" : ""}`}>
       <button className={`player-art ${playing ? "is-spinning" : ""}`} onClick={onOpen} aria-label="Mở danh sách nhạc">
         <span />
       </button>
       <button className="player-meta" onClick={onOpen} title="Mở danh sách nhạc">
         <div className="eyebrow">Âm nhạc{tracks.length ? ` · ${tracks.length} bài` : ""}</div>
-        <div className="player-title">{current ? current.title : tracks.length ? "Chưa chọn bài" : "Chưa có nhạc"}</div>
+        <div className="player-title" key={current?.id ?? "none"}>{current ? current.title : tracks.length ? "Chưa chọn bài" : "Chưa có nhạc"}</div>
         <div className="player-sub">{current ? (current.artist ?? `${fmtTime(time)} / ${fmtTime(duration)}`) : "Bấm để thêm file nhạc"}</div>
       </button>
       <div className="player-ctrl">
         <button className="mini-btn" onClick={music.prev} aria-label="Bài trước" disabled={!tracks.length}><Prev /></button>
         <button className="mini-btn mini-btn-main" onClick={tracks.length ? music.toggle : onOpen} aria-label={playing ? "Tạm dừng" : "Phát"}>
-          <PlayIcon playing={playing} />
+          <PlayIcon key={String(playing)} playing={playing} />
         </button>
         <button className="mini-btn" onClick={music.next} aria-label="Bài tiếp" disabled={!tracks.length}><Next /></button>
       </div>

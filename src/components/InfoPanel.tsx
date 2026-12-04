@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { TYPE_LABEL, type LibraryItem } from "../library/types";
+import { TYPE_LABEL, type LibraryItem, type RiotAccount } from "../library/types";
 import { timeAgo } from "../lib/time";
 
 type Props = {
@@ -12,7 +12,10 @@ type Props = {
   onCover: () => void;
   onCar: () => void;
   /** số tài khoản Riot đã lưu; null = không phải game Riot (ẩn nút) */
-  accountCount: number | null;
+  /** game Riot: danh sách tài khoản đã lưu (null nếu không phải game Riot) */
+  riotAccounts: RiotAccount[] | null;
+  /** chọn tài khoản tự đăng nhập khi bấm CHƠI (undefined = không tự đăng nhập) */
+  onPickAccount: (id: string | undefined) => void;
   onAccounts: () => void;
   onPrep: () => void;
   onReveal: () => void;
@@ -20,24 +23,29 @@ type Props = {
 };
 
 /** Bảng thông tin góc dưới trái: tên, loại, nút CHƠI và menu thao tác. */
-export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, accountCount, onAccounts, onPrep, onReveal, onRemove }: Props) {
+export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, riotAccounts, onPickAccount, onAccounts, onPrep, onReveal, onRemove }: Props) {
   const [menu, setMenu] = useState(false);
+  const [accMenu, setAccMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMenu(false);
+    setAccMenu(false);
     setConfirmDel(false);
   }, [item?.id]);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!menu && !accMenu) return;
     const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setMenu(false);
+      if (!ref.current?.contains(e.target as Node)) {
+        setMenu(false);
+        setAccMenu(false);
+      }
     };
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
-  }, [menu]);
+  }, [menu, accMenu]);
 
   if (!item) {
     return (
@@ -53,6 +61,7 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onC
     );
   }
 
+  const chosen = riotAccounts?.find((a) => a.id === item.account);
   const run = (fn: () => void) => () => {
     setMenu(false);
     fn();
@@ -71,22 +80,46 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onC
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" /></svg>
           {item.type === "game" ? "CHƠI" : "MỞ"}
         </button>
-        <button className="ghost-btn" onClick={() => setMenu((v) => !v)} aria-label="Thao tác khác" aria-expanded={menu}>
+        <button className="ghost-btn" onClick={() => { setAccMenu(false); setMenu((v) => !v); }} aria-label="Thao tác khác" aria-expanded={menu}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="currentColor">
             <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
           </svg>
         </button>
-        {accountCount !== null && (
-          <button className="btn btn-secondary is-small" onClick={onAccounts}>
-            TÀI KHOẢN{accountCount ? ` · ${accountCount}` : ""}
+        {riotAccounts !== null && (
+          <span className="acc-wrap">
+          <button className={`btn btn-secondary is-small acc-pick ${chosen ? "is-set" : ""}`} aria-expanded={accMenu}
+            onClick={() => { setMenu(false); riotAccounts.length ? setAccMenu((v) => !v) : onAccounts(); }}
+            title={chosen ? `Bấm CHƠI sẽ tự đăng nhập ${chosen.label}` : "Chọn tài khoản tự đăng nhập khi bấm CHƠI"}>
+            <span className="acc-pick-label">{chosen ? "TK" : "TÀI KHOẢN"}</span>
+            {chosen && <span className="acc-pick-name">{chosen.label}</span>}
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden className="acc-pick-caret"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
+          {accMenu && (
+          <div className="menu acc-menu" role="menu" aria-label="Chọn tài khoản">
+            <div className="menu-head">Bấm CHƠI sẽ tự đăng nhập</div>
+            {(riotAccounts ?? []).map((a) => (
+              <button key={a.id} role="menuitemradio" aria-checked={a.id === item.account}
+                className={a.id === item.account ? "is-on" : ""} onClick={() => { setAccMenu(false); onPickAccount(a.id); }}>
+                <span className="menu-dot" aria-hidden />
+                <span className="menu-main">{a.label}<small>{a.username}</small></span>
+              </button>
+            ))}
+            <button role="menuitemradio" aria-checked={!chosen} className={!chosen ? "is-on" : ""} onClick={() => { setAccMenu(false); onPickAccount(undefined); }}>
+              <span className="menu-dot" aria-hidden />
+              <span className="menu-main">Không tự đăng nhập</span>
+            </button>
+            <div className="menu-sep" />
+            <button role="menuitem" onClick={() => { setAccMenu(false); onAccounts(); }}>Quản lý tài khoản…</button>
+          </div>
+          )}
+          </span>
         )}
         {!!item.prep?.length && (
           <button className="prep-chip" onClick={onPrep} title="Các bước làm trước khi mở">
             {item.prep.length} bước trước khi {item.type === "game" ? "chơi" : "mở"}
           </button>
         )}
-        {item.type === "game" && accountCount === null && !item.prep?.length && <span className="soon-chip" title="Tự đổi cấu hình chuột, phím khi bật game">Hồ sơ chuột/phím · sắp có</span>}
+        {item.type === "game" && riotAccounts === null && !item.prep?.length && <span className="soon-chip" title="Tự đổi cấu hình chuột, phím khi bật game">Hồ sơ chuột/phím · sắp có</span>}
 
         {menu && (
           <div className="menu" role="menu">

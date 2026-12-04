@@ -21,7 +21,7 @@ export function MusicPanel({ open, music, onClose }: { open: boolean; music: Mus
       </div>
 
       <div className="np">
-        <div className="np-title">{current?.title ?? "Chưa phát bài nào"}</div>
+        <div className="np-title" key={current?.id ?? "none"}>{current?.title ?? "Chưa phát bài nào"}</div>
         <div className="np-artist">{current?.artist ?? (current ? "" : `${tracks.length} bài trong danh sách`)}</div>
         <input type="range" className="range np-seek" min={0} max={duration || 1} step={0.5} value={Math.min(time, duration || 1)}
           disabled={!current} aria-label="Tua" onChange={(e) => music.seek(Number(e.target.value))} />
@@ -34,7 +34,7 @@ export function MusicPanel({ open, music, onClose }: { open: boolean; music: Mus
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden><path d="M7 6v12M18 6l-9 6 9 6z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
           </button>
           <button className="mini-btn mini-btn-main np-play" onClick={music.toggle} aria-label={playing ? "Tạm dừng" : "Phát"} disabled={!tracks.length}>
-            <PlayIcon playing={playing} size={20} />
+            <PlayIcon key={String(playing)} playing={playing} size={20} />
           </button>
           <button className="mini-btn" onClick={music.next} aria-label="Bài tiếp" disabled={!tracks.length}>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden><path d="M17 6v12M6 6l9 6-9 6z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
@@ -58,7 +58,7 @@ export function MusicPanel({ open, music, onClose }: { open: boolean; music: Mus
           {tracks.map((t, i) => {
             const on = t.id === current?.id;
             return (
-              <li key={t.id} className={`track ${on ? "is-on" : ""}`}>
+              <li key={t.id} className={`track ${on ? "is-on" : ""}`} style={{ "--i": Math.min(i, 24) } as React.CSSProperties}>
                 <button className="track-main" onClick={() => (on ? music.toggle() : music.play(t))} title={t.path}>
                   <span className="track-no">{on && playing ? <span className="eq"><i /><i /><i /></span> : i + 1}</span>
                   <span className="track-text">

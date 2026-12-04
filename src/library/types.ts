@@ -12,6 +12,7 @@ export type LibraryItem = {
   addedAt: number;
   lastLaunched?: number;
   prep?: PrepStep[]; // các bước làm trước khi mở (bật VPN, mở app phụ…)
+  account?: string; // game Riot: id tài khoản tự đăng nhập khi bấm CHƠI
 };
 
 /**

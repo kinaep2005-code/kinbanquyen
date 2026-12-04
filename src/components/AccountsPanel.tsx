@@ -128,8 +128,8 @@ export function AccountsPanel({ open, api, onClose, notify }: Props) {
       ) : (
         <>
           <ul className="acc-list">
-            {sorted.map((a) => (
-              <li key={a.id} className="acc">
+            {sorted.map((a, i) => (
+              <li key={a.id} className="acc" style={{ "--i": Math.min(i, 24) } as React.CSSProperties}>
                 <div className="acc-info">
                   <div className="acc-label">{a.label}</div>
                   <div className="acc-user">{a.username}</div>
@@ -157,6 +157,7 @@ export function AccountsPanel({ open, api, onClose, notify }: Props) {
       )}
 
       <div className="acc-notes">
+        <p><b>Tự đăng nhập khi bấm CHƠI:</b> chọn tài khoản ở nút “TÀI KHOẢN” cạnh nút CHƠI. Riot Client chưa mở thì app đợi nó hiện màn đăng nhập rồi tự điền; đang mở sẵn thì app hỏi bạn trước. Nên bỏ tick “Duy trì đăng nhập” trong Riot Client để lần nào cũng vào đúng tài khoản đã chọn.</p>
         <p><b>Cách dùng:</b> Riot Client cần đang ở màn đăng nhập. Nếu đang vào acc khác thì Đăng xuất trong Riot Client trước (bỏ tick "Duy trì đăng nhập" để đổi acc nhanh hơn). Khi app đang điền thì đừng bấm chuột hay gõ phím.</p>
         <p><b>An toàn:</b> mật khẩu lưu trong Windows Credential Manager, mã hóa theo tài khoản Windows của bạn; không nằm trong file của app, không gửi đi đâu. App chỉ gõ phím vào cửa sổ Riot Client như bạn tự gõ, và tự dừng nếu cửa sổ khác nhảy lên. Không đọc, không sửa file game, không đụng tới VALORANT hay Vanguard.</p>
       </div>
