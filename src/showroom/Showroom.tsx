@@ -4,7 +4,7 @@ import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/dr
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar } from "./ModelCar";
 import * as THREE from "three";
-import type { LibraryItem } from "../library/types";
+import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture, BACK_H, BACK_W, loadBackdropTexture, loadCoverTexture } from "../library/covers";
 
 export type Entry = LibraryItem | "add";
@@ -117,6 +117,7 @@ function Backdrop({ item }: { item: LibraryItem | null }) {
 
 type SlotProps = {
   entry: Entry;
+  car?: GarageCar;
   index: number;
   offset: React.RefObject<number>;
   selected: boolean;
@@ -127,7 +128,7 @@ type SlotProps = {
 };
 
 /** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm"). */
-function Slot({ entry, index, offset, selected, hovered, onHover, onSelect, onActivate }: SlotProps) {
+function Slot({ entry, car, index, offset, selected, hovered, onHover, onSelect, onActivate }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
@@ -188,7 +189,7 @@ function Slot({ entry, index, offset, selected, hovered, onHover, onSelect, onAc
             </mesh>
           ) : (
             <group position-y={PLATFORM_H} scale={CAR_SCALE}>
-              {entry.model ? <ModelCar path={entry.model} flip={!!entry.modelFlip} paint={entry.color} fallbackColor={color} /> : <Car color={color} />}
+              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} /> : <Car color={color} />}
             </group>
           )}
         </group>
@@ -206,7 +207,7 @@ function Slot({ entry, index, offset, selected, hovered, onHover, onSelect, onAc
   );
 }
 
-function Carousel({ entries, selected, onSelect, onActivate }: Omit<Props, "active">) {
+function Carousel({ entries, cars, selected, onSelect, onActivate }: Omit<Props, "active">) {
   const offset = useRef(selected);
   const [hover, setHover] = useState<number | null>(null);
   const clearTimer = useRef<number | undefined>(undefined);
@@ -228,7 +229,7 @@ function Carousel({ entries, selected, onSelect, onActivate }: Omit<Props, "acti
     <>
       <Backdrop item={shown && shown !== "add" ? shown : null} />
       {entries.map((e, i) => (
-        <Slot key={e === "add" ? "add" : e.id} entry={e} index={i} offset={offset} selected={i === selected}
+        <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} index={i} offset={offset} selected={i === selected}
           hovered={i === hover} onHover={(on) => hoverSlot(i, on)}
           onSelect={() => onSelect(i)} onActivate={() => onActivate(i)} />
       ))}
@@ -263,6 +264,49 @@ function glowTexture(inner: string, outer = "rgba(0,0,0,0)") {
   return t;
 }
 
+const BEAM_TOP = 7.2;
+
+/**
+ * Luồng sáng nhìn thấy được của đèn rọi: hình nón mờ từ trần xuống bục, sáng ở giữa, nhạt dần
+ * ra mép và xuống dưới. Chỉ là một mesh với shader nhỏ nên gần như không tốn GPU.
+ */
+function SpotBeam() {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uColor: { value: new THREE.Color("#fff3e6") }, uStrength: { value: 0.6 } },
+        vertexShader: `
+          varying float vY; varying vec3 vN; varying vec3 vView;
+          void main() {
+            vY = uv.y;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vN = normalize(normalMatrix * normal);
+            vView = normalize(-mv.xyz);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform vec3 uColor; uniform float uStrength;
+          varying float vY; varying vec3 vN; varying vec3 vView;
+          void main() {
+            float facing = abs(dot(normalize(vN), normalize(vView)));   // giữa nón sáng hơn mép
+            float a = pow(facing, 2.6) * smoothstep(0.0, 0.12, vY) * (0.3 + 0.7 * vY * vY);
+            gl_FragColor = vec4(uColor * a * uStrength, 1.0);
+          }`,
+      }),
+    [],
+  );
+  const h = BEAM_TOP - PLATFORM_H;
+  return (
+    <mesh position={[0, PLATFORM_H + h / 2, FRONT_Z]} material={mat} renderOrder={5}>
+      <cylinderGeometry args={[0.18, PLATFORM_R * 1.05, h, 48, 1, true]} />
+    </mesh>
+  );
+}
+
 /** Phòng trưng bày: sàn bóng, tường sau có vệt đèn, đèn rọi vào xe đang chọn. */
 function Room() {
   const target = useMemo(() => {
@@ -278,21 +322,33 @@ function Room() {
       <color attach="background" args={["#060608"]} />
       <fog attach="fog" args={["#060608", 12, 34]} />
 
-      {/* nguồn phản chiếu trên sơn xe, tạo ngay trong app (không tải gì từ mạng) */}
-      <Environment resolution={256} frames={1}>
-        <Lightformer form="rect" intensity={2.2} position={[0, 6, 0]} rotation-x={Math.PI / 2} scale={[12, 3, 1]} />
-        <Lightformer form="rect" intensity={1.4} position={[-7, 2.5, 1]} rotation-y={Math.PI / 2} scale={[6, 2.5, 1]} />
-        <Lightformer form="rect" intensity={1.4} position={[7, 2.5, 1]} rotation-y={-Math.PI / 2} scale={[6, 2.5, 1]} />
-        <Lightformer form="rect" intensity={1} position={[0, 2, 8]} rotation-y={Math.PI} scale={[10, 2, 1]} />
-        <Lightformer form="rect" intensity={1.2} color="#e10a1e" position={[0, 1.2, -9]} scale={[16, 0.6, 1]} />
+      {/* nguồn phản chiếu trên sơn xe, tạo ngay trong app (không tải gì từ mạng).
+          Xe sơn tối (đen, xám) nhìn ra hình khối chủ yếu nhờ các dải sáng phản chiếu này. */}
+      <Environment resolution={256} frames={1} environmentIntensity={1.25}>
+        <Lightformer form="rect" intensity={4} position={[0, 7, 0]} rotation-x={Math.PI / 2} scale={[10, 4, 1]} />
+        <Lightformer form="rect" intensity={2.2} position={[-7, 2.5, 1]} rotation-y={Math.PI / 2} scale={[8, 1.2, 1]} />
+        <Lightformer form="rect" intensity={2.2} position={[7, 2.5, 1]} rotation-y={-Math.PI / 2} scale={[8, 1.2, 1]} />
+        <Lightformer form="rect" intensity={1.6} position={[0, 2.2, 8]} rotation-y={Math.PI} scale={[12, 1.5, 1]} />
+        <Lightformer form="ring" intensity={2.5} position={[-4, 4, 6]} scale={2.5} />
+        <Lightformer form="rect" intensity={0.8} color="#e10a1e" position={[0, 1.2, -9]} scale={[16, 0.5, 1]} />
       </Environment>
-      <ambientLight intensity={0.25} />
-      <hemisphereLight args={["#aab3c5", "#050507", 0.4]} />
+      <ambientLight intensity={0.2} />
+      <hemisphereLight args={["#aab3c5", "#050507", 0.35]} />
       <primitive object={target} />
-      <spotLight position={[0, 8, FRONT_Z + 2]} target={target} angle={0.42} penumbra={0.8}
-        intensity={220} distance={22} decay={2} color="#fff1e0" />
-      <pointLight position={[-7, 2.2, -6]} intensity={30} distance={16} color="#e10a1e" />
-      <pointLight position={[7, 2.2, -6]} intensity={22} distance={16} color="#3b5bff" />
+      {/* đèn rọi chính từ trên xuống bục đang chọn (ánh trắng trung tính để giữ đúng màu xe) */}
+      <spotLight position={[0, 7.2, FRONT_Z]} target={target} angle={0.36} penumbra={0.6}
+        intensity={380} distance={20} decay={2} color="#ffffff" />
+      {/* hai đèn chiếu chéo phía trước, làm sáng đầu xe và hông xe */}
+      <spotLight position={[-5, 3.8, FRONT_Z + 6]} target={target} angle={0.32} penumbra={1}
+        intensity={170} distance={20} decay={2} color="#ffffff" />
+      <spotLight position={[5, 3.8, FRONT_Z + 6]} target={target} angle={0.32} penumbra={1}
+        intensity={130} distance={20} decay={2} color="#ffffff" />
+      {/* đèn viền phía sau, tách bóng xe khỏi nền tối */}
+      <spotLight position={[0, 3, FRONT_Z - 6]} target={target} angle={0.4} penumbra={1}
+        intensity={160} distance={14} decay={2} color="#dfe6ff" />
+      <pointLight position={[-7, 2.2, -6]} intensity={18} distance={14} color="#e10a1e" />
+      <pointLight position={[7, 2.2, -6]} intensity={14} distance={14} color="#3b5bff" />
+      <SpotBeam />
 
       {/* sàn bóng phản chiếu */}
       <mesh rotation-x={-Math.PI / 2}>
@@ -329,6 +385,8 @@ function Room() {
 
 type Props = {
   entries: Entry[];
+  /** gara: id xe → mẫu xe */
+  cars: Record<string, GarageCar>;
   selected: number;
   onSelect: (i: number) => void;
   onActivate: (i: number) => void;

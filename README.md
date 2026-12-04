@@ -6,10 +6,11 @@ Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường p
 
 ![Showroom](docs/screenshot-showroom.png)
 
-**Đã có (v0.3.0):**
+**Đã có:**
 - Thư viện game / ứng dụng / công cụ: thêm từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
 - Mỗi mục là một chiếc xe; **rê chuột** để hiện ảnh bìa trên tường sau, **bấm** để chọn (bục xoay, đèn rọi), **nháy đúp / Enter / CHƠI** để mở
-- **Nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab)** riêng cho từng mục; chưa nhập thì dùng xe tự dựng. Chọn màu sơn được cho cả xe nhập
+- **Gara xe**: nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab, nhiều file một lúc), mục nào cũng chọn được; thêm mục mới thì app tự gợi ý xe ít được dùng nhất
+- Đèn rọi có luồng sáng chiếu xuống bục, đèn chéo phía trước và đèn viền phía sau; xe giữ nguyên màu gốc
 - Đổi ảnh bìa, sửa tên/loại/màu, mở thư mục chứa file, xóa khỏi thư viện
 - Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
@@ -20,9 +21,10 @@ Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường p
 ## Nhập mẫu xe 3D
 
 1. Tìm mẫu xe, ví dụ trên [Sketchfab](https://sketchfab.com): tìm tên xe, bật bộ lọc **Downloadable**, tải bản **glTF (.zip)** hoặc **glTF Binary (.glb)**. Xem giấy phép của mẫu (nhiều mẫu chỉ cho dùng cá nhân).
-2. Trong Cockpit: chọn mục → nút **⋯** → **Nhập mẫu xe 3D (.glb, .zip)…** và chọn thẳng file tải về (không cần giải nén).
-3. Đầu xe quay ngược thì chọn **Xoay mẫu xe 180°**.
-4. Muốn đổi màu sơn: **⋯** → **Sửa** → chọn màu. Chỉ đổi được với mẫu có vật liệu sơn tên "paint"/"body" và không có ảnh livery.
+2. Trong Cockpit: chọn mục → nút **⋯** → **Đổi xe…** → **+ Nhập xe vào gara** và chọn thẳng các file tải về (không cần giải nén, chọn nhiều file được). Xe đầu tiên được gắn luôn cho mục đang chọn.
+3. Trong bảng **Đổi xe**: bấm xe nào là xe đó lên bục ngay để xem thử; nút ⟲ xoay đầu xe 180° nếu bị ngược; nút thùng rác xóa xe khỏi gara.
+4. Khi **+ Thêm** game/app mới, ô **Xe trưng bày** đã chọn sẵn xe trong gara ít được dùng nhất, đổi được.
+5. Màu sơn trong **Sửa** chỉ áp dụng cho xe tự dựng; xe nhập giữ nguyên màu gốc.
 
 Mẫu xe được chép vào AppData trên máy bạn, **không đưa lên GitHub**. Nên chọn mẫu dưới ~50 MB để showroom mượt;
 hỗ trợ cả mẫu nén Draco và Meshopt. Kính kiểu "transmission" được đổi sang kính trong thường cho nhẹ GPU.
@@ -94,12 +96,15 @@ src/
   showroom/Showroom.tsx    cảnh 3D: phòng, sàn bóng, đèn, vòng xe trên bục xoay, ảnh bìa trên tường sau
   library/
     types.ts               kiểu dữ liệu, danh mục
-    useLibrary.ts          đọc/ghi thư viện (library.json), mở chương trình
+    persisted.ts           lưu danh sách vào library.json (AppData)
+    useLibrary.ts          thư viện game/app, mở chương trình
+    useGarage.ts           gara xe: nhập, xoay, xóa, gợi ý xe cho mục mới
     covers.ts              ảnh bìa tự vẽ, nạp ảnh bìa người dùng chọn, ảnh nền tường sau
   showroom/Car.tsx         xe tự dựng bằng code + bảng màu sơn
-  showroom/ModelCar.tsx    nạp mẫu xe .glb/.gltf, tự căn kích thước/hướng, sơn lại thân xe
+  showroom/ModelCar.tsx    nạp mẫu xe .glb/.gltf, tự căn kích thước/hướng
   components/
     TopBar.tsx             danh mục, tìm kiếm, CPU/RAM, nút Thêm, Cài đặt
+    CarPicker.tsx          bảng "Đổi xe" bên phải
     InfoPanel.tsx          tên, nút CHƠI, menu thao tác
     ItemDialog.tsx         hộp thoại thêm/sửa
     MiniPlayer.tsx         trình nhạc mini (chưa phát thật)

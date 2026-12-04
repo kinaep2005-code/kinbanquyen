@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { load as loadStore, type Store } from "@tauri-apps/plugin-store";
+import { useCallback } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { isTauri } from "../lib/env";
-import { load, save } from "../lib/storage";
+import { usePersistedList } from "./persisted";
 import type { LibraryItem } from "./types";
 
-/**
- * Thư viện game/app/tool. Trong app Tauri, lưu ở file library.json trong thư mục dữ liệu (AppData),
- * nên vẫn còn nguyên sau mỗi lần cập nhật. Khi xem trên trình duyệt thì dùng dữ liệu mẫu.
- */
-let storePromise: Promise<Store> | null = null;
-const getStore = () => (storePromise ??= loadStore("library.json", { defaults: {}, autoSave: false }));
+export { newId } from "./persisted";
 
+/** Dữ liệu mẫu khi xem trên trình duyệt. */
 const DEMO: LibraryItem[] = [
   { id: "d1", name: "Valorant", path: "C:\\Riot Games\\VALORANT.exe", type: "game", addedAt: 1, lastLaunched: Date.now() - 3600e3 },
   { id: "d2", name: "Counter-Strike 2", path: "C:\\Steam\\cs2.exe", type: "game", addedAt: 2 },
@@ -24,53 +20,18 @@ const DEMO: LibraryItem[] = [
   { id: "d9", name: "Phần mềm chuột", path: "C:\\Mouse\\driver.exe", type: "tool", addedAt: 9 },
 ];
 
-export const newId = () =>
-  (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/[^a-zA-Z0-9-]/g, "");
-
+/** Thư viện game/app/tool. */
 export function useLibrary() {
-  const [items, setItems] = useState<LibraryItem[]>([]);
-  const [ready, setReady] = useState(false);
-  const itemsRef = useRef<LibraryItem[]>([]);
+  const list = usePersistedList<LibraryItem>("items", "cockpit.library", DEMO);
+  const { update } = list;
 
-  useEffect(() => {
-    (async () => {
-      let initial: LibraryItem[] = [];
-      if (isTauri) {
-        try {
-          initial = (await (await getStore()).get<LibraryItem[]>("items")) ?? [];
-        } catch (e) {
-          console.error("Không đọc được thư viện:", e);
-        }
-      } else {
-        initial = load<LibraryItem[]>("cockpit.library", DEMO);
-      }
-      itemsRef.current = initial;
-      setItems(initial);
-      setReady(true);
-    })();
-  }, []);
-
-  const commit = useCallback(async (next: LibraryItem[]) => {
-    itemsRef.current = next;
-    setItems(next);
-    if (isTauri) {
-      const s = await getStore();
-      await s.set("items", next);
-      await s.save();
-    } else {
-      save("cockpit.library", next);
-    }
-  }, []);
-
-  const add = useCallback((item: LibraryItem) => commit([...itemsRef.current, item]), [commit]);
-
-  const update = useCallback(
-    (id: string, patch: Partial<LibraryItem>) =>
-      commit(itemsRef.current.map((it) => (it.id === id ? { ...it, ...patch } : it))),
-    [commit],
+  const remove = useCallback(
+    async (id: string) => {
+      await list.remove(id);
+      if (isTauri) invoke("delete_asset", { kind: "covers", id }).catch(() => {});
+    },
+    [list],
   );
-
-  const remove = useCallback((id: string) => commit(itemsRef.current.filter((it) => it.id !== id)), [commit]);
 
   /** Mở chương trình. Ném lỗi nếu không mở được (file bị xóa, sai đường dẫn…). */
   const launch = useCallback(
@@ -85,5 +46,5 @@ export function useLibrary() {
     if (isTauri) await revealItemInDir(item.path);
   }, []);
 
-  return { items, ready, add, update, remove, launch, reveal };
+  return { items: list.items, ready: list.ready, add: list.add, update, mapAll: list.mapAll, remove, launch, reveal };
 }

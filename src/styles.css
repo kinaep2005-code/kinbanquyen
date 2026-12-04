@@ -283,6 +283,7 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 }
 .input:focus { border-color: var(--accent); }
 .input-path { color: var(--text-dim); font-size: 13px; }
+.field-hint { display: block; margin-top: 6px; font-size: 12px; color: var(--text-faint); }
 
 /* ---------- Hộp thoại ---------- */
 .modal-scrim {
@@ -407,3 +408,46 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Gara: đổi xe ---------- */
+.garage { width: 360px; background: rgba(12, 12, 14, .94); backdrop-filter: blur(10px); }
+.garage-for { margin: 0 0 14px; color: var(--text-dim); font-size: 13px; }
+.garage-for strong { color: var(--text); font-weight: 600; }
+.garage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.garage-item { position: relative; }
+.garage-row {
+  width: 100%;
+  display: grid; grid-template-columns: 14px 1fr; column-gap: 12px; row-gap: 2px; align-items: center;
+  padding: 11px 84px 11px 14px; text-align: left;
+  border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.02);
+  transition: border-color .15s, background .15s;
+}
+.garage-row:hover { border-color: var(--line-strong); background: rgba(255,255,255,.05); }
+.garage-row.is-active { border-color: var(--accent); background: rgba(225,10,30,.1); }
+.garage-dot {
+  grid-row: span 2;
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid var(--line-strong);
+}
+.garage-row.is-active .garage-dot { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 3px rgba(225,10,30,.25); }
+.garage-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.garage-sub { font-size: 12px; color: var(--text-faint); }
+.garage-tools { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; }
+.icon-btn {
+  min-width: 32px; height: 32px; padding: 0 6px;
+  display: grid; place-items: center;
+  border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-dim);
+}
+.icon-btn:hover { color: var(--text); border-color: var(--line); background: rgba(255,255,255,.04); }
+.icon-btn.is-danger { color: #ff6b6b; border-color: rgba(255,107,107,.4); }
+.icon-btn-text { font-size: 12px; font-weight: 600; }
+.garage-import { width: 100%; margin-top: 16px; padding: 11px; }
+.garage-note { margin: 10px 0 0; color: var(--text-faint); font-size: 12px; line-height: 1.5; }
+.select {
+  width: 100%; height: 38px; padding: 0 10px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: #0b0b0d; color: var(--text);
+  font: inherit;
+}
+.select option { background: #141417; }
+.select:focus { outline: none; border-color: var(--accent); }

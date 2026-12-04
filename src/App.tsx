@@ -8,9 +8,11 @@ import { InfoPanel } from "./components/InfoPanel";
 import { MiniPlayer } from "./components/MiniPlayer";
 import { ItemDialog } from "./components/ItemDialog";
 import { SettingsDrawer } from "./components/SettingsDrawer";
+import { CarPicker } from "./components/CarPicker";
 import { Showroom, type Entry } from "./showroom/Showroom";
 import { useLibrary, newId } from "./library/useLibrary";
-import type { Category, ItemType, LibraryItem } from "./library/types";
+import { pickCarFor, useGarage } from "./library/useGarage";
+import type { Category, GarageCar, ItemType, LibraryItem } from "./library/types";
 import { useUpdater } from "./lib/useUpdater";
 import { useAutostart } from "./lib/useAutostart";
 import { useSystemStats } from "./lib/useSystemStats";
@@ -48,6 +50,7 @@ export default function App() {
   const autostart = useAutostart();
   const stats = useSystemStats(2000);
   const lib = useLibrary();
+  const garage = useGarage();
   const active = useActive();
 
   const [category, setCategory] = useState<Category>(() => load<Category>("cockpit.category", "all"));
@@ -55,6 +58,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [dialog, setDialog] = useState<{ open: boolean; editing: LibraryItem | null }>({ open: false, editing: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -72,7 +76,14 @@ export default function App() {
       .sort((a, b) => (b.lastLaunched ?? 0) - (a.lastLaunched ?? 0) || a.addedAt - b.addedAt);
   }, [lib.items, category, query]);
 
-  const entries: Entry[] = useMemo(() => (lib.ready ? [...filtered, "add"] : []), [filtered, lib.ready]);
+  const ready = lib.ready && garage.ready;
+  const entries: Entry[] = useMemo(() => (ready ? [...filtered, "add"] : []), [filtered, ready]);
+  const carsById = useMemo(() => Object.fromEntries(garage.cars.map((c) => [c.id, c])), [garage.cars]);
+  const carUsage = useMemo(() => {
+    const u: Record<string, number> = {};
+    lib.items.forEach((it) => it.car && (u[it.car] = (u[it.car] ?? 0) + 1));
+    return u;
+  }, [lib.items]);
   const selIndex = Math.max(0, entries.findIndex((e) => (e === "add" ? "add" : e.id) === selectedId));
   const selEntry = entries[selIndex];
   const selItem = selEntry && selEntry !== "add" ? selEntry : null;
@@ -92,6 +103,12 @@ export default function App() {
   );
 
   const openAdd = useCallback(() => setDialog({ open: true, editing: null }), []);
+  // xe gợi ý cho mục sắp thêm: chọn lại mỗi lần mở hộp thoại
+  const suggestedCar = useMemo(
+    () => (dialog.open && !dialog.editing ? pickCarFor(garage.cars, lib.items) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dialog.open, dialog.editing],
+  );
 
   const launchItem = useCallback(
     async (item: LibraryItem) => {
@@ -116,7 +133,7 @@ export default function App() {
     [entries, openAdd, launchItem],
   );
 
-  const submitDialog = async (data: { name: string; path: string; type: ItemType; color?: string }) => {
+  const submitDialog = async (data: { name: string; path: string; type: ItemType; color?: string; car?: string }) => {
     if (dialog.editing) {
       await lib.update(dialog.editing.id, data);
     } else {
@@ -146,31 +163,39 @@ export default function App() {
     }
   };
 
-  const changeModel = async (item: LibraryItem) => {
+  /** Nhập một hoặc nhiều mẫu xe vào gara; xe đầu tiên gắn luôn cho mục đang chọn. */
+  const importCars = async () => {
     if (!isTauri) return notify("Nhập mẫu xe chỉ dùng được trong app");
-    const p = await open({
-      multiple: false,
-      title: "Chọn mẫu xe 3D (.glb hoặc .zip tải từ Sketchfab)",
+    const picked = await open({
+      multiple: true,
+      title: "Chọn mẫu xe 3D (.glb hoặc .zip tải từ Sketchfab), chọn được nhiều file",
       filters: [{ name: "Mẫu xe 3D", extensions: ["glb", "zip"] }],
     });
-    if (typeof p !== "string") return;
-    try {
-      notify("Đang chép mẫu xe…");
-      const dest = await invoke<string>("save_asset", { kind: "models", id: item.id, src: p });
-      await lib.update(item.id, { model: dest, modelFlip: false });
-      notify(`Đã gắn mẫu xe cho ${item.name}`);
-    } catch (e) {
-      notify(`Không nhập được mẫu xe: ${e}`);
-    }
+    const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+    if (!paths.length) return;
+    notify(paths.length > 1 ? `Đang chép ${paths.length} mẫu xe…` : "Đang chép mẫu xe…");
+    const { added, errors } = await garage.importFiles(paths);
+    if (added.length && selItem) await lib.update(selItem.id, { car: added[0].id });
+    if (errors.length) notify(`Không nhập được ${errors.length} file: ${errors[0]}`);
+    else notify(added.length > 1 ? `Đã thêm ${added.length} xe vào gara` : `Đã thêm ${added[0].name} vào gara`);
+  };
+
+  const deleteCar = async (car: GarageCar) => {
+    await lib.mapAll((it) => (it.car === car.id ? { ...it, car: undefined } : it));
+    await garage.remove(car.id);
+    notify(`Đã xóa ${car.name} khỏi gara`);
   };
 
   useEffect(() => save("cockpit.category", category), [category]);
+  useEffect(() => {
+    if (!selItem) setPickerOpen(false);
+  }, [selItem]);
 
   // Bàn phím: ← → chọn, Enter mở
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (dialog.open || settingsOpen || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (dialog.open || settingsOpen || (pickerOpen && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -184,7 +209,7 @@ export default function App() {
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
   const onWheel = (e: React.WheelEvent) => {
-    if ((e.target as HTMLElement).closest(".topbar, .info, .player")) return;
+    if ((e.target as HTMLElement).closest(".topbar, .info, .player, .garage")) return;
     const now = performance.now();
     if (now - lastWheel.current < 130 || Math.abs(e.deltaY) < 4) return;
     lastWheel.current = now;
@@ -196,20 +221,18 @@ export default function App() {
       <TitleBar update={updater.state} onInstall={updater.install} />
 
       <div className="stage" onWheel={onWheel}>
-        <Showroom entries={entries} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active} />
+        <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active} />
         <div className="vignette" />
 
         <TopBar category={category} counts={counts} onCategory={(c) => { setCategory(c); setSelectedId(""); }}
           query={query} onQuery={setQuery} stats={stats} onAdd={openAdd} onSettings={() => setSettingsOpen(true)} />
 
-        {lib.ready && (
+        {ready && (
           <InfoPanel item={selItem} position={`${selIndex + 1} / ${entries.length}`}
             onLaunch={() => selItem && launchItem(selItem)} onAdd={openAdd}
             onEdit={() => selItem && setDialog({ open: true, editing: selItem })}
             onCover={() => selItem && changeCover(selItem)}
-            onModel={() => selItem && changeModel(selItem)}
-            onModelFlip={() => selItem && lib.update(selItem.id, { modelFlip: !selItem.modelFlip })}
-            onModelReset={() => selItem && lib.update(selItem.id, { model: undefined, modelFlip: undefined })}
+            onCar={() => setPickerOpen(true)}
             onReveal={() => selItem && lib.reveal(selItem).catch((e) => notify(`Không mở được thư mục: ${e}`))}
             onRemove={() => selItem && lib.remove(selItem.id).then(() => notify(`Đã xóa ${selItem.name} khỏi thư viện`))} />
         )}
@@ -223,7 +246,13 @@ export default function App() {
         <MiniPlayer notify={notify} />
       </div>
 
-      <ItemDialog open={dialog.open} editing={dialog.editing}
+      <CarPicker item={pickerOpen ? selItem : null} cars={garage.cars} usage={carUsage}
+        onClose={() => setPickerOpen(false)}
+        onPick={(car) => selItem && lib.update(selItem.id, { car })}
+        onImport={importCars}
+        onFlip={(c) => garage.update(c.id, { flip: !c.flip })}
+        onDelete={deleteCar} />
+      <ItemDialog open={dialog.open} editing={dialog.editing} cars={garage.cars} suggestedCar={suggestedCar}
         onClose={() => setDialog({ open: false, editing: null })} onSubmit={submitDialog} />
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} autostart={autostart} updater={updater} />
       <div className={`toast ${toast ? "is-show" : ""}`} role="status">{toast}</div>

@@ -164,6 +164,39 @@ fn find_model_file(dir: &Path, depth: usize) -> Option<PathBuf> {
 /// Chép file người dùng chọn (ảnh bìa hoặc mẫu xe 3D) vào thư mục dữ liệu của app
 /// (AppData/.../covers hoặc .../models) để file vẫn còn dù bản gốc bị xóa. Trả về đường dẫn mới.
 /// Mẫu xe dạng .zip (glTF kèm texture) được giải nén vào một thư mục riêng.
+fn safe_asset_id(id: &str) -> Result<String, String> {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    if safe.is_empty() {
+        return Err("id không hợp lệ".into());
+    }
+    Ok(safe)
+}
+
+/// Xóa mọi file/thư mục "{id}_*" trong thư mục covers/ hoặc models/.
+fn remove_asset_files(dir: &Path, safe_id: &str) -> Result<(), String> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&format!("{safe_id}_")) {
+            let p = entry.path();
+            let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+        }
+    }
+    Ok(())
+}
+
+/// Xóa ảnh bìa hoặc mẫu xe đã chép vào AppData (khi xóa xe khỏi gara, xóa mục khỏi thư viện).
+#[tauri::command]
+fn delete_asset(app: AppHandle, kind: String, id: String) -> Result<(), String> {
+    if kind != "covers" && kind != "models" {
+        return Err("Loại file không hợp lệ".into());
+    }
+    let safe_id = safe_asset_id(&id)?;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(&kind);
+    remove_asset_files(&dir, &safe_id)
+}
+
 #[tauri::command]
 fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<String, String> {
     let allowed: &[&str] = match kind.as_str() {
@@ -171,10 +204,7 @@ fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<S
         "models" => &["glb", "zip"],
         _ => return Err("Loại file không hợp lệ".into()),
     };
-    let safe_id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-    if safe_id.is_empty() {
-        return Err("id không hợp lệ".into());
-    }
+    let safe_id = safe_asset_id(&id)?;
     let src = PathBuf::from(src);
     let ext = src
         .extension()
@@ -185,12 +215,7 @@ fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<S
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(&kind);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // Xóa file/thư mục cũ của mục này; tên mới kèm thời gian để giao diện không dùng lại bản cũ
-    for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(&format!("{safe_id}_")) {
-            let p = entry.path();
-            let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
-        }
-    }
+    remove_asset_files(&dir, &safe_id)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -247,7 +272,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(SysState(Mutex::new(Monitor::new())))
-        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_asset])
+        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_asset, delete_asset])
         .setup(|app| {
             // --- Biểu tượng dưới khay hệ thống ---
             let show = MenuItem::with_id(app, "show", "Mở Cockpit", true, None::<&str>)?;

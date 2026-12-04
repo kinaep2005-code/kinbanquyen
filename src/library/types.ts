@@ -7,10 +7,18 @@ export type LibraryItem = {
   type: ItemType;
   cover?: string; // đường dẫn ảnh bìa trong AppData (nếu người dùng chọn)
   color?: string; // màu sơn xe tự dựng (mã hex)
-  model?: string; // đường dẫn mẫu xe .glb trong AppData (nếu người dùng nhập)
-  modelFlip?: boolean; // xoay mẫu xe 180° nếu đầu xe quay ngược
+  car?: string; // id xe trong gara; không có = xe tự dựng
   addedAt: number;
   lastLaunched?: number;
+};
+
+/** Một mẫu xe 3D trong gara (đã chép vào AppData/models), dùng chung cho nhiều mục được. */
+export type GarageCar = {
+  id: string;
+  name: string;
+  path: string; // file .glb hoặc .gltf trong AppData
+  flip?: boolean; // xoay 180° nếu đầu xe quay ngược
+  addedAt: number;
 };
 
 export const TYPE_LABEL: Record<ItemType, string> = {

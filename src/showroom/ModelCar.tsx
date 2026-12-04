@@ -106,32 +106,8 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   return wrap;
 }
 
-const isPaint = (mat: THREE.Material) => /paint|body/i.test(mat.name) && !(mat as THREE.MeshStandardMaterial).map;
-
-/**
- * Sơn lại thân xe theo màu người dùng chọn: chỉ đổi vật liệu tên có "paint"/"body" và không có
- * ảnh livery. Mỗi xe một bản sao vật liệu riêng để 2 xe cùng mẫu vẫn khác màu được.
- */
-function applyPaint(root: THREE.Object3D, color: string | undefined) {
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    const next = mats.map((mat) => {
-      const orig: THREE.Material = mat.userData.paintOriginal ?? mat;
-      if (!isPaint(orig)) return mat;
-      if (!color) return orig;
-      const c = mat.userData.paintOriginal ? mat : orig.clone();
-      c.userData.paintOriginal = orig;
-      (c as THREE.MeshStandardMaterial).color.set(color);
-      return c;
-    });
-    m.material = Array.isArray(m.material) ? next : next[0];
-  });
-}
-
 /** Hiện mẫu xe (.glb hoặc .gltf) người dùng nhập; trong lúc tải hoặc nếu lỗi thì hiện xe tự dựng. */
-export function ModelCar({ path, flip, paint, fallbackColor }: { path: string; flip: boolean; paint?: string; fallbackColor: string }) {
+export function ModelCar({ path, flip, fallbackColor }: { path: string; flip: boolean; fallbackColor: string }) {
   const [obj, setObj] = useState<THREE.Object3D | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -151,10 +127,6 @@ export function ModelCar({ path, flip, paint, fallbackColor }: { path: string; f
       alive = false;
     };
   }, [path, flip]);
-
-  useEffect(() => {
-    if (obj) applyPaint(obj, paint);
-  }, [obj, paint]);
 
   if (!obj || failed) return <Car color={fallbackColor} />;
   return <primitive object={obj} />;
