@@ -100,13 +100,18 @@ export default function App() {
   const music = useMusic(notify);
   const accounts = useAccounts();
 
-  // Lọc theo danh mục + tìm kiếm; mục mở gần đây đứng trước
+  // Thứ tự xe: mục mở gần đây đứng trước, nhưng chốt theo lúc mở app. Bấm CHƠI chỉ ghi lại giờ chơi,
+  // xe vẫn đứng yên tại chỗ (lần mở app sau mới xếp lại), không nhảy lên đầu hàng giữa màn khởi động.
+  const orderSnap = useRef<Map<string, number> | null>(null);
   const filtered = useMemo(() => {
+    if (!lib.ready) return [];
+    const snap = (orderSnap.current ??= new Map(lib.items.map((it) => [it.id, it.lastLaunched ?? 0])));
+    for (const it of lib.items) if (!snap.has(it.id)) snap.set(it.id, it.lastLaunched ?? 0);
     const q = query.trim().toLowerCase();
     return lib.items
       .filter((it) => (category === "all" || it.type === category) && (!q || it.name.toLowerCase().includes(q)))
-      .sort((a, b) => (b.lastLaunched ?? 0) - (a.lastLaunched ?? 0) || a.addedAt - b.addedAt);
-  }, [lib.items, category, query]);
+      .sort((a, b) => snap.get(b.id)! - snap.get(a.id)! || a.addedAt - b.addedAt);
+  }, [lib.items, lib.ready, category, query]);
 
   const ready = lib.ready && garage.ready;
   const entries: Entry[] = useMemo(() => (ready ? [...filtered, "add"] : []), [filtered, ready]);

@@ -94,7 +94,7 @@ mod riot {
         time::{Duration, Instant},
     };
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, BOOL, HWND, LPARAM},
+        Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT},
         System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::{
             Input::KeyboardAndMouse::{
@@ -102,8 +102,8 @@ mod riot {
                 VK_CONTROL, VK_MENU, VK_RETURN, VK_TAB,
             },
             WindowsAndMessaging::{
-                EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-                SetForegroundWindow, ShowWindow, SW_RESTORE,
+                EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+                IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
             },
         },
     };
@@ -152,20 +152,123 @@ mod riot {
         }
         let mut buf = [0u16; 128];
         let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        if n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == "Riot Client" {
+        if n > 0 && String::from_utf16_lossy(&buf[..n as usize]).starts_with("Riot Client") {
             out.push(hwnd);
         }
         1
     }
 
-    /// Cửa sổ có tiêu đề đúng "Riot Client" và thuộc tiến trình của Riot Client.
+    fn area(hwnd: HWND) -> (i32, i32) {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetWindowRect(hwnd, &mut r) };
+        (r.right - r.left, r.bottom - r.top)
+    }
+
+    /// Cửa sổ có tiêu đề "Riot Client…" và thuộc tiến trình của Riot Client; nhiều cửa sổ thì lấy cái to nhất.
     fn find_window() -> Option<HWND> {
         let mut found: Vec<HWND> = Vec::new();
         unsafe { EnumWindows(Some(collect), &mut found as *mut Vec<HWND> as LPARAM) };
-        found.into_iter().find(|&h| {
-            let p = process_name(h);
-            p.contains("riot client") || p.contains("riotclient")
-        })
+        found
+            .into_iter()
+            .filter(|&h| {
+                let p = process_name(h);
+                p.contains("riot client") || p.contains("riotclient")
+            })
+            .max_by_key(|&h| {
+                let (w, h) = area(h);
+                w * h
+            })
+    }
+
+    /// Ô nhập trên màn đăng nhập của Riot Client, đọc qua UI Automation (cách trình đọc màn hình đọc cửa sổ).
+    /// Chỉ đọc giao diện cửa sổ Riot Client, không đụng tới game.
+    mod form {
+        use windows::Win32::{
+            Foundation::HWND,
+            System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED},
+            UI::Accessibility::{
+                CUIAutomation, IUIAutomation, IUIAutomationElement, TreeScope_Descendants, UIA_ControlTypePropertyId,
+                UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+            },
+        };
+
+        pub struct Fields {
+            pub user: IUIAutomationElement,
+            pub pass: IUIAutomationElement,
+        }
+
+        pub enum Scan {
+            /// không đọc được nội dung trang (Windows / Riot Client không cho UI Automation đọc)
+            NoTree,
+            /// đọc được nội dung nhưng không có màn đăng nhập (đang tải, đang cập nhật, hoặc đã đăng nhập sẵn)
+            NoLogin,
+            Ready(Fields),
+        }
+
+        pub struct Form(IUIAutomation);
+
+        impl Form {
+            pub fn new() -> Option<Form> {
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok().map(Form)
+                }
+            }
+
+            /// Ô tên đăng nhập (ô nhập thường đầu tiên) và ô mật khẩu, nếu màn đăng nhập đã hiện xong.
+            pub fn scan(&self, hwnd: *mut core::ffi::c_void) -> Scan {
+                match self.fields(hwnd) {
+                    Some(f) => Scan::Ready(f),
+                    None if self.has_page(hwnd) => Scan::NoLogin,
+                    None => Scan::NoTree,
+                }
+            }
+
+            fn has_page(&self, hwnd: *mut core::ffi::c_void) -> bool {
+                unsafe {
+                    let Ok(root) = self.0.ElementFromHandle(HWND(hwnd)) else { return false };
+                    let Ok(cond) = self.0.CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_DocumentControlTypeId.0.into()) else {
+                        return false;
+                    };
+                    root.FindFirst(TreeScope_Descendants, &cond).is_ok() // không thấy thì trả về lỗi
+                }
+            }
+
+            fn fields(&self, hwnd: *mut core::ffi::c_void) -> Option<Fields> {
+                unsafe {
+                    let root = self.0.ElementFromHandle(HWND(hwnd)).ok()?;
+                    let cond = self
+                        .0
+                        .CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_EditControlTypeId.0.into())
+                        .ok()?;
+                    let all = root.FindAll(TreeScope_Descendants, &cond).ok()?;
+                    let mut user = None;
+                    let mut pass = None;
+                    for i in 0..all.Length().ok()? {
+                        let Ok(e) = all.GetElement(i) else { continue };
+                        if e.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(true) {
+                            continue;
+                        }
+                        if !e.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(false) {
+                            continue;
+                        }
+                        let is_pass = e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+                        if is_pass {
+                            if pass.is_none() {
+                                pass = Some(e);
+                            }
+                        } else if user.is_none() && pass.is_none() {
+                            user = Some(e);
+                        }
+                    }
+                    Some(Fields { user: user?, pass: pass? })
+                }
+            }
+        }
+
+        pub fn focus(e: &IUIAutomationElement) -> bool {
+            unsafe { e.SetFocus().is_ok() }
+        }
     }
 
     fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
@@ -241,51 +344,103 @@ mod riot {
         })
     }
 
-    pub fn sign_in(username: &str, password: &str, launch: bool) -> Result<(), String> {
-        let hwnd = match find_window() {
-            Some(h) => h,
-            None => {
-                if launch {
-                    launch_client()?;
-                }
-                let start = Instant::now();
-                let limit = Duration::from_secs(if launch { 45 } else { 90 });
-                loop {
-                    sleep(Duration::from_millis(500));
-                    if let Some(h) = find_window() {
-                        sleep(Duration::from_secs(4)); // đợi màn đăng nhập hiện xong
-                        break h;
-                    }
-                    if start.elapsed() > limit {
-                        return Err("Đợi Riot Client quá lâu, thử lại sau khi nó mở xong".into());
-                    }
-                }
-            }
-        };
+    /// Đưa cửa sổ Riot Client lên trên cùng (Windows chỉ cho phép khi vừa có phím được nhấn).
+    fn bring_front(hwnd: HWND) -> Result<(), String> {
         unsafe {
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
             }
             SetForegroundWindow(hwnd);
         }
-        sleep(Duration::from_millis(400));
+        sleep(Duration::from_millis(300));
         if unsafe { GetForegroundWindow() } != hwnd {
             // Windows không cho app đang ở dưới đổi cửa sổ trên cùng; nhấn nhả phím Alt một cái là được phép
             let _ = send(&[key(VK_MENU, false), key(VK_MENU, true)]);
             unsafe { SetForegroundWindow(hwnd) };
+            sleep(Duration::from_millis(300));
         }
-        sleep(Duration::from_millis(500));
-        guard(hwnd).map_err(|_| "Không đưa được Riot Client lên trên cùng. Bấm vào cửa sổ Riot Client rồi thử lại.".to_string())?;
+        guard(hwnd).map_err(|_| "Không đưa được Riot Client lên trên cùng. Bấm vào cửa sổ Riot Client rồi thử lại.".to_string())
+    }
 
-        // ô tên đăng nhập được chọn sẵn khi mở màn đăng nhập
+    fn fill(hwnd: HWND, text: &str) -> Result<(), String> {
         select_all(hwnd)?;
-        type_text(hwnd, username)?;
-        press(hwnd, VK_TAB)?;
-        sleep(Duration::from_millis(80));
-        select_all(hwnd)?;
-        type_text(hwnd, password)?;
-        sleep(Duration::from_millis(80));
-        press(hwnd, VK_RETURN)
+        sleep(Duration::from_millis(60));
+        type_text(hwnd, text)
+    }
+
+    pub fn sign_in(username: &str, password: &str, launch: bool) -> Result<(), String> {
+        let start = Instant::now();
+        if find_window().is_none() && launch {
+            launch_client()?;
+        }
+        let limit = Duration::from_secs(if launch { 60 } else { 120 });
+        let form = form::Form::new();
+
+        // Đợi tới khi màn đăng nhập hiện xong: thấy được ô tên đăng nhập + ô mật khẩu.
+        // Riot Client hiện cửa sổ trước (màn chờ, kiểm tra cập nhật) rồi mới hiện ô nhập, nên không gõ sớm.
+        let mut seen_at: Option<Instant> = None;
+        let mut page_since: Option<Instant> = None;
+        let mut last_size = (0, 0);
+        let mut stable_since = Instant::now();
+        loop {
+            if start.elapsed() > limit {
+                return Err(if seen_at.is_some() {
+                    "Riot Client đã mở nhưng không thấy ô đăng nhập (có thể đang đăng nhập sẵn tài khoản khác, hoặc đang cập nhật). Đăng xuất trong Riot Client rồi bấm CHƠI lại.".into()
+                } else {
+                    "Đợi Riot Client quá lâu, thử lại sau khi nó mở xong".into()
+                });
+            }
+            sleep(Duration::from_millis(500));
+            let Some(hwnd) = find_window() else { continue };
+            let now = Instant::now();
+            let since = *seen_at.get_or_insert(now);
+
+            let scan = form.as_ref().map_or(form::Scan::NoTree, |f| f.scan(hwnd as *mut core::ffi::c_void));
+            if let form::Scan::Ready(f) = scan {
+                // màn đăng nhập đã sẵn sàng: đặt con trỏ vào đúng từng ô rồi gõ
+                sleep(Duration::from_millis(700));
+                bring_front(hwnd)?;
+                if !form::focus(&f.user) {
+                    return Err("Không chọn được ô tên đăng nhập trong Riot Client".into());
+                }
+                sleep(Duration::from_millis(150));
+                fill(hwnd, username)?;
+                sleep(Duration::from_millis(120));
+                if !form::focus(&f.pass) {
+                    press(hwnd, VK_TAB)?;
+                }
+                sleep(Duration::from_millis(150));
+                fill(hwnd, password)?;
+                sleep(Duration::from_millis(120));
+                return press(hwnd, VK_RETURN);
+            }
+
+            // Đọc được trang nhưng chưa có ô đăng nhập: cứ đợi, không gõ mò (tránh gõ mật khẩu vào ô khác
+            // khi Riot Client đã đăng nhập sẵn).
+            if matches!(scan, form::Scan::NoLogin) {
+                if now.duration_since(*page_since.get_or_insert(now)) > Duration::from_secs(40) {
+                    return Err("Riot Client không hiện màn đăng nhập (có thể đã đăng nhập sẵn tài khoản khác, hoặc đang cập nhật). Đăng xuất trong Riot Client rồi bấm CHƠI lại.".into());
+                }
+                continue;
+            }
+            // Không đọc được trang (Windows chặn UI Automation): dùng cách cũ, đợi cửa sổ đứng yên đủ lâu
+            // rồi gõ vào ô đang được chọn sẵn (ô tên đăng nhập).
+            let size = area(hwnd);
+            if size != last_size {
+                last_size = size;
+                stable_since = now;
+            }
+            let blind_after = Duration::from_secs(if form.is_some() { 15 } else { 8 });
+            if now.duration_since(since) > blind_after && now.duration_since(stable_since) > Duration::from_secs(3) && size.0 > 500 {
+                bring_front(hwnd)?;
+                fill(hwnd, username)?;
+                press(hwnd, VK_TAB)?;
+                sleep(Duration::from_millis(100));
+                fill(hwnd, password)?;
+                sleep(Duration::from_millis(100));
+                return press(hwnd, VK_RETURN);
+            }
+        }
     }
 }
 
