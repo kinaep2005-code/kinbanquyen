@@ -1,18 +1,19 @@
 # Cockpit
 
-Bảng điều khiển cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + TypeScript**.
-Giao diện lấy cảm hứng từ khoang lái xe thể thao.
+Launcher cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + Three.js**.
+Giao diện **Showroom 3D**: game, app và công cụ được trưng bày như xe trong showroom: bục xoay, sàn bóng, đèn rọi.
 
-![Chế độ COMFORT](docs/screenshot-comfort.png)
+![Showroom](docs/screenshot-showroom.png)
 
-**Giai đoạn 1 (đã xong):**
-- Bố cục khoang lái: **taplo** (3 đồng hồ kim) ở trên, **màn hình trung tâm** ở dưới với cột ứng dụng và **núm xoay chọn chế độ lái**
-- 3 chế độ lái: **COMFORT** (làm việc, nghe nhạc) · **SPORT** (chơi game, theo dõi hiệu năng) · **LIVE** (livestream). Mỗi chế độ đổi đồng hồ hiển thị gì, mở ứng dụng nào và màu nhấn
-- Kim quét hết vòng mỗi lần mở app hoặc đổi chế độ
-- Số liệu thật: CPU, RAM, tốc độ mạng lên/xuống, thời gian bật máy
+**Đã có (v0.2.0):**
+- Thư viện game / ứng dụng / công cụ: thêm từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
+- Bấm **CHƠI** (hoặc Enter, nháy đúp vào thẻ) để mở; game mở xong thì Cockpit tự thu nhỏ
+- Đổi ảnh bìa, sửa tên/loại, mở thư mục chứa file, xóa khỏi thư viện
+- Dữ liệu lưu trong AppData nên còn nguyên khi cập nhật
+- 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
-Ứng dụng Âm nhạc, Ghi chú, Livestream mới có giao diện (nút LIVE chạy chế độ thử), sẽ hoàn thiện ở giai đoạn 2–4.
+**Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game; tự quét game Steam/Epic.
 
 ---
 
@@ -76,40 +77,32 @@ Dữ liệu (ghi chú, cài đặt) nằm trong thư mục AppData nên **không
 
 ```
 src/
-  App.tsx                  bố cục chính, trạng thái chế độ lái
-  modes.ts                 định nghĩa các chế độ lái (đồng hồ nào, ứng dụng nào)
-  metrics.ts               các số liệu gắn được lên đồng hồ (CPU, RAM, mạng, ON AIR…)
-  styles.css               toàn bộ giao diện; màu nhấn từng chế độ ở [data-mode]
+  App.tsx                  ghép mọi thứ: thư viện, chọn thẻ, bàn phím, hộp thoại
+  styles.css               giao diện các bảng nổi (màu, font ở :root)
+  showroom/Showroom.tsx    cảnh 3D: phòng, sàn bóng, đèn, vòng thẻ trên bục
+  library/
+    types.ts               kiểu dữ liệu, danh mục
+    useLibrary.ts          đọc/ghi thư viện (library.json), mở chương trình
+    covers.ts              ảnh bìa tự vẽ + nạp ảnh bìa người dùng chọn
   components/
-    Cluster.tsx            taplo: 3 đồng hồ + đèn báo + hiệu ứng kim quét
-    Console.tsx            màn hình trung tâm: cột ứng dụng · màn hình · núm xoay
-    ModeKnob.tsx           núm xoay chọn chế độ lái
-    Gauge.tsx, ClockGauge.tsx, dial.tsx   đồng hồ kim (SVG)
-    TitleBar.tsx, icons.tsx
-  apps/
-    registry.ts            danh sách ứng dụng ở cột trái
-    media/ live/ notes/ system/ settings/
-  lib/
-    cockpit.tsx            trạng thái dùng chung (useCockpit)
-    useUpdater.ts, useAutostart.ts, useSystemStats.ts, format.ts, storage.ts
+    TopBar.tsx             danh mục, tìm kiếm, CPU/RAM, nút Thêm, Cài đặt
+    InfoPanel.tsx          tên, nút CHƠI, menu thao tác
+    ItemDialog.tsx         hộp thoại thêm/sửa
+    MiniPlayer.tsx         trình nhạc mini (chưa phát thật)
+    SettingsDrawer.tsx, TitleBar.tsx
+  lib/                     updater, autostart, số liệu hệ thống, tiện ích
 src-tauri/
-  src/lib.rs               khay hệ thống, plugin, lệnh system_stats / system_info
-  tauri.conf.json          cấu hình cửa sổ, updater
+  src/lib.rs               khay hệ thống, plugin, lệnh system_stats / save_cover
+  tauri.conf.json          cấu hình cửa sổ, updater, quyền đọc ảnh bìa
   capabilities/default.json  quyền của giao diện
 .github/workflows/release.yml
 ```
 
-## 6. Mở rộng
+## 6. Tùy chỉnh nhanh
 
-**Thêm ứng dụng mới vào màn hình trung tâm:**
-1. Tạo `src/apps/ten-app/TenApp.tsx` (lấy các app có sẵn làm mẫu, dùng `useCockpit()` để lấy dữ liệu chung)
-2. Thêm id vào `AppId` và thêm một dòng vào `src/apps/registry.ts`
-
-**Đổi đồng hồ của một chế độ:** sửa `dials` trong `src/modes.ts`.
-
-**Thêm số liệu mới cho đồng hồ:** thêm một mục vào `src/metrics.ts`.
-
-**Thêm chế độ lái mới:** thêm vào `modes` trong `src/modes.ts` và thêm màu ở `[data-mode="..."]` trong `styles.css`.
+- Màu nhấn: `--accent` trong `src/styles.css` và `ACCENT` trong `src/showroom/Showroom.tsx`
+- Khoảng cách, độ cong vòng thẻ: `STEP`, `R` đầu file `Showroom.tsx`
+- Ánh sáng: hàm `Room()` trong `Showroom.tsx`
 
 ## Hành vi cửa sổ
 

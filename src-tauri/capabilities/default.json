@@ -2,8 +2,14 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Quyền của cửa sổ chính",
-  "windows": ["main"],
-  "platforms": ["windows", "macOS", "linux"],
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "windows",
+    "macOS",
+    "linux"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",
@@ -13,6 +19,17 @@
     "core:window:allow-start-dragging",
     "process:default",
     "updater:default",
-    "autostart:default"
+    "autostart:default",
+    "dialog:allow-open",
+    "store:default",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    },
+    "opener:allow-reveal-item-in-dir"
   ]
 }
