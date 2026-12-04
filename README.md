@@ -17,7 +17,7 @@ Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường p
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
-**Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game; 
+**Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game.
 
 ## Nhập mẫu xe 3D
 
