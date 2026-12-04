@@ -1,10 +1,10 @@
 import { useEffect } from "react";
 import { fmtTime, type Music } from "../music/useMusic";
-import { PlayIcon } from "./MiniPlayer";
+import { ModeButton, PlayIcon } from "./MiniPlayer";
 
 /** Bảng nhạc bên phải: bài đang phát, âm lượng, danh sách bài, thêm file / thư mục. */
 export function MusicPanel({ open, music, onClose }: { open: boolean; music: Music; onClose: () => void }) {
-  const { tracks, current, playing, time, duration, volume, shuffle } = music;
+  const { tracks, current, playing, time, duration, volume, mode } = music;
 
   useEffect(() => {
     if (!open) return;
@@ -27,9 +27,7 @@ export function MusicPanel({ open, music, onClose }: { open: boolean; music: Mus
           disabled={!current} aria-label="Tua" onChange={(e) => music.seek(Number(e.target.value))} />
         <div className="np-times"><span>{fmtTime(time)}</span><span>{fmtTime(duration)}</span></div>
         <div className="np-ctrl">
-          <button className={`icon-btn ${shuffle ? "is-on" : ""}`} onClick={() => music.setShuffle(!shuffle)} title="Phát ngẫu nhiên" aria-pressed={shuffle}>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><path d="M4 7h3c4 0 6 10 10 10h3M4 17h3c1.6 0 2.8-1.6 3.9-3.6M14 9.6C15 8.1 16 7 17 7h3M18 4l3 3-3 3M18 14l3 3-3 3" /></svg>
-          </button>
+          <ModeButton mode={mode} onClick={music.cycleMode} />
           <button className="mini-btn" onClick={music.prev} aria-label="Bài trước" disabled={!tracks.length}>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden><path d="M7 6v12M18 6l-9 6 9 6z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
           </button>

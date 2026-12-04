@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
 import { Car, defaultCarColor } from "./Car";
-import { ModelCar } from "./ModelCar";
+import { ModelCar, type GlowMat } from "./ModelCar";
 import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
 import { sfx } from "../lib/sfx";
 import * as THREE from "three";
@@ -141,7 +141,8 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
   const body = useRef<THREE.Group>(null!);
   const appear = useRef(0);
   const lights = useRef(0);
-  const [spots, setSpots] = useState(DEFAULT_LIGHTS);
+  const [spots, setSpots] = useState<typeof DEFAULT_LIGHTS>(DEFAULT_LIGHTS);
+  const [glow, setGlow] = useState<GlowMat[] | undefined>();
   const isAdd = entry === "add";
   const texture = useCover(entry, isAdd);
   const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
@@ -233,8 +234,8 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
             )
           ) : (
             <group ref={body} position-y={PLATFORM_H} scale={CAR_SCALE}>
-              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} onSize={(v) => setSpots(v ? v.lights : DEFAULT_LIGHTS)} /> : <Car color={color} />}
-              {(launchAt !== null || selected) && <CarLights spots={car ? spots : DEFAULT_LIGHTS} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
+              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} onSize={(v) => { setSpots(v ? v.lights : DEFAULT_LIGHTS); setGlow(v?.glow); }} /> : <Car color={color} />}
+              {(launchAt !== null || selected) && <CarLights spots={car ? spots : DEFAULT_LIGHTS} glow={car ? glow : undefined} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
             </group>
           )}
         </group>

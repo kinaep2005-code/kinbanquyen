@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import type { GlowMat } from "./ModelCar";
 
 /** Kích thước xe chuẩn (xe tự dựng): dài, cao, rộng — mẫu xe nhập vào báo kích thước thật của nó. */
 export const DEFAULT_CAR_SIZE = new THREE.Vector3(4.5, 1.3, 1.9);
@@ -9,8 +10,10 @@ export const DEFAULT_CAR_SIZE = new THREE.Vector3(4.5, 1.3, 1.9);
 export const DEFAULT_LIGHTS = {
   head: [new THREE.Vector3(2.22, 0.56, 0.58), new THREE.Vector3(2.22, 0.56, -0.58)],
   tail: [new THREE.Vector3(-2.29, 0.74, 0.62), new THREE.Vector3(-2.29, 0.74, -0.62)],
+  headSize: 0.26,
+  tailSize: 0.24,
 };
-type Spots = { head: THREE.Vector3[]; tail: THREE.Vector3[] };
+type Spots = { head: THREE.Vector3[]; tail: THREE.Vector3[]; headSize: number; tailSize: number };
 
 /**
  * Nhịp "khởi động" khi bấm CHƠI, khớp với tiếng pô M4 (đề 0–1,2 s, gầm 1,2–1,8 s, rồ thêm 2,7–3 s).
@@ -106,7 +109,7 @@ function beamMaterial() {
  * bánh chạm y = 0. Gồm quầng sáng ở bóng đèn, luồng sáng hắt ra trước, vũng sáng trên sàn và một đèn
  * thật chiếu sáng sàn/bục phía trước.
  */
-export function CarLights({ spots, level, floorY }: { spots: Spots; level: React.RefObject<number>; floorY: number }) {
+export function CarLights({ spots, level, floorY, glow }: { spots: Spots; level: React.RefObject<number>; floorY: number; glow?: GlowMat[] }) {
   const t = textures();
   const L = Math.max(spots.head[0].x, spots.head[1].x);
   const headY = (spots.head[0].y + spots.head[1].y) / 2;
@@ -143,7 +146,10 @@ export function CarLights({ spots, level, floorY }: { spots: Spots; level: React
     mats.pool.opacity = Math.min(1, k) * 0.5;
     mats.beam.uniforms.uStrength.value = k * 0.32;
     spot.intensity = 48 * k;
+    // chính cụm đèn trên mẫu xe sáng lên (đúng hình dạng đèn thật)
+    if (glow) for (const g of glow) g.mat.emissiveIntensity = g.base * (1 + 3 * Math.min(1.2, k));
   });
+  useEffect(() => () => glow?.forEach((g) => (g.mat.emissiveIntensity = g.base)), [glow]);
 
   return (
     <group visible={true}>
@@ -151,14 +157,15 @@ export function CarLights({ spots, level, floorY }: { spots: Spots; level: React
       <primitive object={spot} />
       {spots.head.map((p, i) => (
         <group key={`h${i}`}>
-          <sprite material={mats.head} position={[p.x + 0.03, p.y, p.z]} scale={1.1} renderOrder={6} />
-          <sprite material={mats.head} position={[p.x + 0.04, p.y, p.z]} scale={0.36} renderOrder={6} />
+          {/* quầng sáng vừa cỡ cụm đèn, đặt nhô ra trước mặt đèn một chút để không bị thân xe che */}
+          <sprite material={mats.head} position={[p.x + 0.06, p.y, p.z]} scale={spots.headSize * 1.9} renderOrder={6} />
+          <sprite material={mats.head} position={[p.x + 0.07, p.y, p.z]} scale={spots.headSize * 0.7} renderOrder={6} />
           {/* luồng sáng: xoay nón cho thân nón hướng ra trước (+x), chúi xuống một chút */}
           <mesh geometry={beamGeo} material={mats.beam} position={[p.x, p.y, p.z]} rotation-z={Math.PI / 2 - 0.1} renderOrder={5} />
         </group>
       ))}
       {spots.tail.map((p, i) => (
-        <sprite key={`t${i}`} material={mats.tail} position={[p.x - 0.03, p.y, p.z]} scale={0.85} renderOrder={6} />
+        <sprite key={`t${i}`} material={mats.tail} position={[p.x - 0.05, p.y, p.z]} scale={spots.tailSize * 1.8} renderOrder={6} />
       ))}
       <mesh material={mats.pool} rotation-x={-Math.PI / 2} position={[L + 3.2, floorY + 0.01, 0]} renderOrder={4}>
         <planeGeometry args={[7, 3.4]} />

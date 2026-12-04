@@ -6,6 +6,15 @@ import { load, save } from "../lib/storage";
 import { toUrl } from "../library/covers";
 import { newId, usePersistedList } from "../library/persisted";
 
+/** Chế độ phát: lần lượt cả danh sách, ngẫu nhiên, lặp lại bài đang nghe. */
+export type PlayMode = "order" | "shuffle" | "one";
+export const PLAY_MODES: Record<PlayMode, string> = {
+  order: "Phát lần lượt",
+  shuffle: "Phát ngẫu nhiên",
+  one: "Lặp lại bài này",
+};
+const NEXT_MODE: Record<PlayMode, PlayMode> = { order: "shuffle", shuffle: "one", one: "order" };
+
 export type Track = { id: string; path: string; title: string; artist?: string; addedAt: number };
 
 const AUDIO_EXTS = ["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "webm"];
@@ -40,7 +49,11 @@ export function useMusic(notify: (m: string) => void) {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(() => load<number>("cockpit.musicVol", 0.6));
-  const [shuffle, setShuffleState] = useState(() => load<boolean>("cockpit.musicShuffle", false));
+  const [mode, setModeState] = useState<PlayMode>(() => {
+    const m = load<string | null>("cockpit.musicMode", null);
+    if (m === "order" || m === "shuffle" || m === "one") return m;
+    return load<boolean>("cockpit.musicShuffle", false) ? "shuffle" : "order"; // cài đặt cũ (chỉ có nút ngẫu nhiên)
+  });
   const [allowed, setAllowed] = useState(!isTauri);
   const duck = useRef(1);
 
@@ -60,6 +73,11 @@ export function useMusic(notify: (m: string) => void) {
   useEffect(() => {
     audio.volume = volume * duck.current;
   }, [audio, volume]);
+
+  // lặp 1 bài: để thẻ audio tự phát lại từ đầu, không bị khựng giữa hai lần
+  useEffect(() => {
+    audio.loop = mode === "one";
+  }, [audio, mode]);
 
   const loadTrack = useCallback(
     (t: Track, autoplay: boolean) => {
@@ -84,13 +102,13 @@ export function useMusic(notify: (m: string) => void) {
       if (!ts.length) return;
       const i = ts.findIndex((t) => t.id === currentId);
       let n: number;
-      if (shuffle && ts.length > 1) {
+      if (mode === "shuffle" && ts.length > 1) {
         do n = Math.floor(Math.random() * ts.length);
         while (n === i);
       } else n = (i + dir + ts.length) % ts.length;
       loadTrack(ts[n], autoplay);
     },
-    [currentId, shuffle, loadTrack],
+    [currentId, mode, loadTrack],
   );
 
   const toggle = useCallback(() => {
@@ -170,9 +188,13 @@ export function useMusic(notify: (m: string) => void) {
     save("cockpit.musicVol", v);
   }, []);
 
-  const setShuffle = useCallback((v: boolean) => {
-    setShuffleState(v);
-    save("cockpit.musicShuffle", v);
+  /** Bấm nút chế độ: lần lượt → ngẫu nhiên → lặp 1 bài → lần lượt… */
+  const cycleMode = useCallback(() => {
+    setModeState((m) => {
+      const n = NEXT_MODE[m];
+      save("cockpit.musicMode", n);
+      return n;
+    });
   }, []);
 
   const addPaths = useCallback(
@@ -223,7 +245,7 @@ export function useMusic(notify: (m: string) => void) {
 
   const play = useCallback((t: Track) => loadTrack(t, true), [loadTrack]);
 
-  return { tracks, current, playing, time, duration, volume, shuffle, toggle, next, prev, seek, setVolume, setShuffle, addFiles, addFolder, remove, play };
+  return { tracks, current, playing, time, duration, volume, mode, toggle, next, prev, seek, setVolume, cycleMode, addFiles, addFolder, remove, play };
 }
 
 export type Music = ReturnType<typeof useMusic>;

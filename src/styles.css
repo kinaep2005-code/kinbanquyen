@@ -534,6 +534,15 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 .np-vol { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
 .np-vol .range { width: 90px; }
 .icon-btn.is-on { color: var(--accent-hi); }
+/* nút chế độ phát: chấm nhỏ bên dưới khi đang ngẫu nhiên / lặp 1 bài (kiểu Spotify) */
+.mode-btn { position: relative; }
+.mode-btn svg { animation: iconIn .32s var(--ease-out) both; }
+.mode-dot {
+  position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 50%; background: currentColor; animation: dotIn .3s var(--ease-out) both;
+}
+@keyframes dotIn { from { transform: scale(0); } }
+.player-ctrl .mode-btn { min-width: 28px; height: 28px; padding: 0 4px; }
 .range { accent-color: var(--accent); cursor: pointer; }
 .music-add { display: flex; gap: 8px; margin-bottom: 12px; }
 .music-add .btn { flex: 1; }
