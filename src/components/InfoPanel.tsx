@@ -11,12 +11,15 @@ type Props = {
   onEdit: () => void;
   onCover: () => void;
   onCar: () => void;
+  /** số tài khoản Riot đã lưu; null = không phải game Riot (ẩn nút) */
+  accountCount: number | null;
+  onAccounts: () => void;
   onReveal: () => void;
   onRemove: () => void;
 };
 
 /** Bảng thông tin góc dưới trái: tên, loại, nút CHƠI và menu thao tác. */
-export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, onReveal, onRemove }: Props) {
+export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onCover, onCar, accountCount, onAccounts, onReveal, onRemove }: Props) {
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -72,7 +75,12 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onC
             <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
           </svg>
         </button>
-        {item.type === "game" && <span className="soon-chip" title="Tự đổi cấu hình chuột, phím khi bật game">Hồ sơ chuột/phím · sắp có</span>}
+        {accountCount !== null && (
+          <button className="btn btn-secondary is-small" onClick={onAccounts}>
+            TÀI KHOẢN{accountCount ? ` · ${accountCount}` : ""}
+          </button>
+        )}
+        {item.type === "game" && accountCount === null && <span className="soon-chip" title="Tự đổi cấu hình chuột, phím khi bật game">Hồ sơ chuột/phím · sắp có</span>}
 
         {menu && (
           <div className="menu" role="menu">

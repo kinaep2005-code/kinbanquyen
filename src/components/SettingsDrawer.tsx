@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { exit } from "@tauri-apps/plugin-process";
 import { isTauri } from "../lib/env";
 import type { UpdaterState } from "../lib/useUpdater";
+import { getSfxSettings, setSfxSettings, sfx } from "../lib/sfx";
 
 type Props = {
   open: boolean;
@@ -24,6 +25,11 @@ function updateText(s: UpdaterState) {
 
 export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
   const [version, setVersion] = useState("dev");
+  const [fx, setFx] = useState(getSfxSettings);
+  const updateFx = (next: Partial<typeof fx>) => {
+    setSfxSettings(next);
+    setFx(getSfxSettings());
+  };
 
   useEffect(() => {
     if (isTauri) getVersion().then(setVersion).catch(() => {});
@@ -53,6 +59,24 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
             className={`switch ${autostart.enabled ? "is-on" : ""}`} onClick={autostart.toggle}>
             <span className="switch-knob" />
           </button>
+        </section>
+
+        <section className="setting setting-col">
+          <div className="setting-row">
+            <div>
+              <div className="setting-title">Âm thanh hiệu ứng</div>
+              <div className="setting-desc">Tiếng nổ máy khi bấm CHƠI, tiếng bấm nút, lướt xe…</div>
+            </div>
+            <button role="switch" aria-checked={fx.enabled} aria-label="Bật âm thanh hiệu ứng"
+              className={`switch ${fx.enabled ? "is-on" : ""}`} onClick={() => updateFx({ enabled: !fx.enabled })}>
+              <span className="switch-knob" />
+            </button>
+          </div>
+          <div className="setting-actions setting-fx">
+            <input type="range" className="range" min={0} max={1} step={0.05} value={fx.volume} disabled={!fx.enabled}
+              aria-label="Âm lượng hiệu ứng" onChange={(e) => updateFx({ volume: Number(e.target.value) })} />
+            <button className="btn" data-sfx="off" disabled={!fx.enabled} onClick={() => sfx.engine()}>Nghe thử tiếng nổ máy</button>
+          </div>
         </section>
 
         <section className="setting setting-col">

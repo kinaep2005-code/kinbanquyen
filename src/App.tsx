@@ -10,10 +10,15 @@ import { ItemDialog } from "./components/ItemDialog";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { CarPicker } from "./components/CarPicker";
 import { ScanDialog } from "./components/ScanDialog";
+import { MusicPanel } from "./components/MusicPanel";
+import { AccountsPanel } from "./components/AccountsPanel";
+import { useMusic } from "./music/useMusic";
+import { useAccounts } from "./library/useAccounts";
+import { sfx, unlockAudio } from "./lib/sfx";
 import { Showroom, type Entry } from "./showroom/Showroom";
 import { useLibrary, newId } from "./library/useLibrary";
 import { pickCarFor, useGarage } from "./library/useGarage";
-import type { Category, FoundItem, GarageCar, ItemType, LibraryItem } from "./library/types";
+import { isRiotGame, type Category, type FoundItem, type GarageCar, type ItemType, type LibraryItem } from "./library/types";
 import { useUpdater } from "./lib/useUpdater";
 import { useAutostart } from "./lib/useAutostart";
 import { useSystemStats } from "./lib/useSystemStats";
@@ -59,7 +64,10 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [dialog, setDialog] = useState<{ open: boolean; editing: LibraryItem | null }>({ open: false, editing: null });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  /** bảng bên phải đang mở (chỉ một bảng một lúc) */
+  const [panel, setPanel] = useState<null | "cars" | "music" | "accounts">(null);
+  const pickerOpen = panel === "cars";
+  const closePanel = useCallback(() => setPanel(null), []);
   const [scanOpen, setScanOpen] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
@@ -67,8 +75,10 @@ export default function App() {
   const notify = useCallback((m: string) => {
     setToast(m);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+  const music = useMusic(notify);
+  const accounts = useAccounts();
 
   // Lọc theo danh mục + tìm kiếm; mục mở gần đây đứng trước
   const filtered = useMemo(() => {
@@ -114,11 +124,14 @@ export default function App() {
 
   const launchItem = useCallback(
     async (item: LibraryItem) => {
+      // tiếng nổ máy; game thì đợi tiếng nổ máy xong mới thu nhỏ cửa sổ
+      const ms = sfx.engine();
       try {
         await lib.launch(item);
         notify(`Đang mở ${item.name}…`);
-        if (isTauri && item.type === "game") await getCurrentWindow().minimize();
+        if (isTauri && item.type === "game") window.setTimeout(() => getCurrentWindow().minimize(), Math.max(600, ms - 300));
       } catch (e) {
+        sfx.error();
         notify(`Không mở được ${item.name}: ${e}`);
       }
     },
@@ -144,6 +157,7 @@ export default function App() {
       if (category !== "all" && category !== item.type) setCategory("all");
       setQuery("");
       setSelectedId(item.id);
+      sfx.chime();
       notify(`Đã thêm ${item.name}`);
     }
     setDialog({ open: false, editing: null });
@@ -178,6 +192,7 @@ export default function App() {
     notify(paths.length > 1 ? `Đang chép ${paths.length} mẫu xe…` : "Đang chép mẫu xe…");
     const { added, errors } = await garage.importFiles(paths);
     if (added.length && selItem) await lib.update(selItem.id, { car: added[0].id });
+    if (added.length) sfx.chime();
     if (errors.length) notify(`Không nhập được ${errors.length} file: ${errors[0]}`);
     else notify(added.length > 1 ? `Đã thêm ${added.length} xe vào gara` : `Đã thêm ${added[0].name} vào gara`);
   };
@@ -211,12 +226,14 @@ export default function App() {
     setCategory("all");
     setQuery("");
     if (made[0]) setSelectedId(made[0].id);
+    sfx.chime();
     notify(`Đã thêm ${made.length} mục vào showroom`);
   };
 
   const deleteCar = async (car: GarageCar) => {
     await lib.mapAll((it) => (it.car === car.id ? { ...it, car: undefined } : it));
     await garage.remove(car.id);
+    sfx.thud();
     notify(`Đã xóa ${car.name} khỏi gara`);
   };
 
@@ -229,14 +246,34 @@ export default function App() {
     setScanOpen(true);
   }, [ready, lib.items.length]);
   useEffect(() => {
-    if (!selItem) setPickerOpen(false);
-  }, [selItem]);
+    if (!selItem && panel !== "music") setPanel(null);
+  }, [selItem, panel]);
+
+  // Âm thanh: mở khóa ở lần bấm đầu, tiếng bấm cho mọi nút, tiếng lướt khi đổi xe, tiếng mở bảng
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      unlockAudio();
+      const el = (e.target as HTMLElement).closest("button, [role=tab], [role=menuitem], .swatch");
+      if (el && !el.closest(".play-btn, [data-sfx=off]") && !(el as HTMLButtonElement).disabled) sfx.click();
+    };
+    window.addEventListener("pointerdown", down, true);
+    return () => window.removeEventListener("pointerdown", down, true);
+  }, []);
+  const firstSel = useRef(true);
+  useEffect(() => {
+    if (firstSel.current) return void (firstSel.current = false);
+    sfx.whoosh();
+  }, [selIndex]);
+  const anyOpen = !!panel || dialog.open || scanOpen || settingsOpen;
+  useEffect(() => {
+    if (anyOpen) sfx.open();
+  }, [anyOpen, panel]);
 
   // Bàn phím: ← → chọn, Enter mở
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (dialog.open || settingsOpen || scanOpen || (pickerOpen && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (dialog.open || settingsOpen || scanOpen || panel === "accounts" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -245,7 +282,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dialog.open, settingsOpen, scanOpen, selIndex, selectIndex, activate, entries.length]);
+  }, [dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -273,9 +310,11 @@ export default function App() {
             onLaunch={() => selItem && launchItem(selItem)} onAdd={openAdd} onScan={() => setScanOpen(true)}
             onEdit={() => selItem && setDialog({ open: true, editing: selItem })}
             onCover={() => selItem && changeCover(selItem)}
-            onCar={() => setPickerOpen(true)}
+            onCar={() => setPanel("cars")}
+            accountCount={selItem && isRiotGame(selItem) ? accounts.accounts.length : null}
+            onAccounts={() => setPanel("accounts")}
             onReveal={() => selItem && lib.reveal(selItem).catch((e) => notify(`Không mở được thư mục: ${e}`))}
-            onRemove={() => selItem && lib.remove(selItem.id).then(() => notify(`Đã xóa ${selItem.name} khỏi thư viện`))} />
+            onRemove={() => selItem && lib.remove(selItem.id).then(() => { sfx.thud(); notify(`Đã xóa ${selItem.name} khỏi thư viện`); })} />
         )}
 
         <div className="hint">
@@ -284,11 +323,13 @@ export default function App() {
             : "Rê chuột lên xe để xem · bấm để chọn · nháy đúp hoặc Enter để mở"}
         </div>
 
-        <MiniPlayer notify={notify} />
+        <MiniPlayer music={music} onOpen={() => setPanel(panel === "music" ? null : "music")} />
       </div>
 
+      <MusicPanel open={panel === "music"} music={music} onClose={closePanel} />
+      <AccountsPanel open={panel === "accounts"} api={accounts} onClose={closePanel} notify={notify} />
       <CarPicker item={pickerOpen ? selItem : null} cars={garage.cars} usage={carUsage}
-        onClose={() => setPickerOpen(false)}
+        onClose={closePanel}
         onPick={(car) => selItem && lib.update(selItem.id, { car })}
         onImport={importCars}
         onFlip={(c) => garage.update(c.id, { flip: !c.flip })}

@@ -50,3 +50,16 @@ export type FoundItem = {
 
 /** Mở qua launcher (steam://, com.epicgames.launcher://) chứ không phải file trên máy. */
 export const isLauncherUrl = (p: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(p);
+
+/** Tài khoản Riot đã lưu. Mật khẩu KHÔNG nằm ở đây mà trong Windows Credential Manager. */
+export type RiotAccount = {
+  id: string;
+  label: string; // tên gợi nhớ, ví dụ "Acc chính"
+  username: string;
+  addedAt: number;
+  lastUsed?: number;
+};
+
+/** Game của Riot (đăng nhập qua Riot Client). */
+export const isRiotGame = (it: { name: string; path: string }) =>
+  /valorant|league of legends|liên minh|teamfight|runeterra|riot/i.test(`${it.name} ${it.path}`);

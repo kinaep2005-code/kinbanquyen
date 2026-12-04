@@ -14,10 +14,13 @@ Rê chuột lên xe nào thì ảnh bìa game đó hiện lớn trên tường p
 - Đèn rọi có luồng sáng chiếu xuống bục, đèn chéo phía trước và đèn viền phía sau; xe giữ nguyên màu gốc
 - Đổi ảnh bìa, sửa tên/loại/màu, mở thư mục chứa file, xóa khỏi thư viện
 - Thư viện, ảnh bìa, mẫu xe lưu trong AppData nên còn nguyên khi cập nhật
+- **Tài khoản Riot**: lưu nhiều tài khoản (mật khẩu nằm trong Windows Credential Manager), bấm Đăng nhập là tự gõ vào Riot Client; không đụng file game hay Vanguard
+- **Trình phát nhạc**: thêm file hoặc cả thư mục nhạc (file để nguyên chỗ cũ), phát ngẫu nhiên, phím media; nhạc vẫn chạy khi đang chơi game
+- **Âm thanh hiệu ứng** tự tổng hợp (không dùng file có bản quyền): tiếng nổ máy khi bấm CHƠI, tiếng bấm, lướt xe; bật/tắt và chỉnh âm lượng trong Cài đặt
 - 3D tự ngừng vẽ khi cửa sổ bị ẩn hoặc không dùng tới (đang chơi game) để không tốn GPU
 - Khay hệ thống, tự chạy cùng máy, tự cập nhật
 
-**Sắp làm:** trình phát nhạc; hồ sơ chuột/phím tự đổi khi bật game.
+**Sắp làm:** hồ sơ chuột/phím tự đổi khi bật game.
 
 ## Nhập mẫu xe 3D
 
@@ -113,6 +116,7 @@ src/
   lib/                     updater, autostart, số liệu hệ thống, tiện ích
 src-tauri/
   src/scan.rs              quét Steam / Epic / shortcut (có test)
+  src/accounts.rs          tài khoản Riot: Credential Manager, gõ vào Riot Client
   src/lib.rs               khay hệ thống, plugin, lệnh system_stats / save_asset
   tauri.conf.json          cấu hình cửa sổ, updater, quyền đọc ảnh bìa
   capabilities/default.json  quyền của giao diện

@@ -1,3 +1,4 @@
+mod accounts;
 mod scan;
 
 use std::{
@@ -199,6 +200,52 @@ fn delete_asset(app: AppHandle, kind: String, id: String) -> Result<(), String> 
     remove_asset_files(&dir, &safe_id)
 }
 
+const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "webm"];
+
+fn is_audio(p: &Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+/// Cho giao diện phát các file nhạc này (file nhạc nằm ở đâu cũng được, app không chép lại cho đỡ tốn ổ).
+/// Chỉ mở quyền đọc cho file nhạc, không cho file khác.
+#[tauri::command]
+fn music_allow(app: AppHandle, paths: Vec<String>) -> Vec<String> {
+    let scope = app.asset_protocol_scope();
+    paths
+        .into_iter()
+        .filter(|p| {
+            let path = Path::new(p);
+            path.is_file() && is_audio(path) && scope.allow_file(path).is_ok()
+        })
+        .collect()
+}
+
+fn collect_audio(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            if depth < 5 {
+                collect_audio(&p, depth + 1, out);
+            }
+        } else if is_audio(&p) && out.len() < 5000 {
+            out.push(p);
+        }
+    }
+}
+
+/// Liệt kê file nhạc trong một thư mục (kể cả thư mục con) và cho phép phát chúng.
+#[tauri::command]
+fn music_scan_dir(app: AppHandle, dir: String) -> Vec<String> {
+    let mut found = Vec::new();
+    collect_audio(Path::new(&dir), 0, &mut found);
+    music_allow(app, found.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
+}
+
 /// Quét game/app đã cài (Steam, Epic, shortcut Start Menu/Desktop). Chạy ở luồng riêng cho khỏi đơ giao diện.
 #[tauri::command]
 async fn scan_games() -> Result<Vec<scan::Found>, String> {
@@ -281,8 +328,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(SysState(Mutex::new(Monitor::new())))
-        .invoke_handler(tauri::generate_handler![system_stats, system_info, save_asset, delete_asset, scan_games])
+        .invoke_handler(tauri::generate_handler![
+            system_stats,
+            system_info,
+            save_asset,
+            delete_asset,
+            scan_games,
+            music_allow,
+            music_scan_dir,
+            accounts::account_set_password,
+            accounts::account_delete_password,
+            accounts::account_reveal_password,
+            accounts::account_copy_password,
+            accounts::riot_sign_in,
+            accounts::riot_open_client
+        ])
         .setup(|app| {
             // --- Biểu tượng dưới khay hệ thống ---
             let show = MenuItem::with_id(app, "show", "Mở Cockpit", true, None::<&str>)?;

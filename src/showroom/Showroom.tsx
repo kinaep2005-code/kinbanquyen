@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber"
 import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar } from "./ModelCar";
+import { sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture, BACK_H, BACK_W, loadBackdropTexture, loadCoverTexture } from "../library/covers";
@@ -159,6 +160,7 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onSelect,
   const over = (e: ThreeEvent<PointerEvent>) => {
     if (!root.current.visible) return;
     e.stopPropagation();
+    if (!hovered) sfx.tick();
     onHover(true);
     document.body.style.cursor = "pointer";
   };
