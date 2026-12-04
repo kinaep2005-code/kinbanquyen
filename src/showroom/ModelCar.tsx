@@ -90,7 +90,8 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   wrap.add(model);
   let box = new THREE.Box3().setFromObject(model);
   let size = box.getSize(new THREE.Vector3());
-  if (size.z > size.x) model.rotation.y = -Math.PI / 2; // xe nằm dọc trục z → xoay cho nằm dọc trục x
+  // glTF quy ước đầu xe hướng +z; xe tự dựng hướng +x → xoay +90° để đầu xe cùng hướng
+  if (size.z > size.x) model.rotation.y = Math.PI / 2;
   if (flip) model.rotation.y += Math.PI;
   model.updateMatrixWorld(true);
   box = new THREE.Box3().setFromObject(model);

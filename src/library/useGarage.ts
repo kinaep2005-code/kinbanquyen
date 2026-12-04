@@ -4,14 +4,18 @@ import { isTauri } from "../lib/env";
 import { newId, usePersistedList } from "./persisted";
 import type { GarageCar, LibraryItem } from "./types";
 
-/** "2025_bmw_m4_gt3_evo_g82.zip" → "2025 Bmw M4 Gt3 Evo G82" */
+const UPPER = new Set(["bmw", "amg", "gt", "gts", "gtr", "rs", "gti", "sti", "srt", "svj", "lp", "jdm", "suv"]);
+
+/** "2019_porsche_911_991.2_gt3_rs.glb" → "2019 Porsche 911 991.2 GT3 RS" */
 export const carNameFromFile = (p: string) =>
-  (p.split(/[\\/]/).pop() ?? "Xe")
+  (p.split(/[\\/]/).pop() ?? "")
     .replace(/\.(glb|zip)$/i, "")
     .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
     .trim()
-    .replace(/\b\p{L}/gu, (c) => c.toUpperCase()) || "Xe";
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => (/\d/.test(w) || UPPER.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(" ") || "Xe";
 
 /**
  * Chọn xe cho mục mới: ưu tiên xe đang ít mục dùng nhất, để mỗi game một xe khác nhau.
