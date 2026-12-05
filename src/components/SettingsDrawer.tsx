@@ -77,7 +77,7 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
         <section className="setting">
           <div>
             <div className="setting-title">Khởi động cùng máy tính</div>
-            <div className="setting-desc">Cockpit tự chạy và nằm sẵn dưới khay hệ thống</div>
+            <div className="setting-desc">kinbanquyen tự chạy và nằm sẵn dưới khay hệ thống</div>
           </div>
           <button role="switch" aria-checked={autostart.enabled}
             className={`switch ${autostart.enabled ? "is-on" : ""}`} onClick={autostart.toggle}>
@@ -133,7 +133,7 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
           <div className="setting-title">Thoát</div>
           <div className="setting-desc">Nút ✕ trên thanh tiêu đề chỉ ẩn app xuống khay. Muốn tắt hẳn thì bấm ở đây.</div>
           <div className="setting-actions">
-            <button className="btn btn-danger" onClick={() => isTauri && exit(0)}>Thoát hẳn Cockpit</button>
+            <button className="btn btn-danger" onClick={() => isTauri && exit(0)}>Thoát hẳn kinbanquyen</button>
           </div>
         </section>
       </aside>

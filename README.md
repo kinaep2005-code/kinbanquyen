@@ -1,4 +1,6 @@
-# Cockpit
+# kinbanquyen
+
+(tên dự án trong code: Cockpit)
 
 Launcher cá nhân chạy trên máy tính, làm bằng **Tauri 2 + React + Three.js**.
 Giao diện **Showroom 3D**: mỗi game, app, công cụ là một chiếc xe đứng trên bục xoay, sàn bóng, đèn rọi.
@@ -10,7 +12,7 @@ Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiệ
 - **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
 - Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
 - Mỗi mục là một chiếc xe; **rê chuột** để rọi đèn và hiện ảnh bìa trên tường sau, **bấm** để chọn và zoom camera vào xe (Esc / bấm ra sàn / lăn chuột để thu lại), **nháy đúp / Enter / CHƠI** để mở
-- **Màn khởi động** khi bấm CHƠI: xe ngừng xoay, quay đầu vào camera, đèn pha (tự tìm đúng cụm đèn trên mẫu xe 3D) chớp rồi bật sáng, xe rung theo tiếng pô, camera hạ thấp đẩy vào đầu xe, viền phim đen trên dưới
+- **Màn khởi động** khi bấm CHƠI: xe đứng tại chỗ ngừng xoay, quay đầu vào camera, chính các cụm đèn pha / đèn hậu trên mẫu xe 3D chớp rồi sáng lên, xe rung theo tiếng pô, camera hạ thấp đẩy vào đầu xe, viền phim đen trên dưới
 - Chuyển động mượt cho giao diện: vạch chân trượt theo tab, bảng thông tin hiện lần lượt, hộp thoại/bảng bên phải trượt vào, xe mới hiện ra nảy nhẹ; gợn sóng tại chỗ bấm, nút phát nhạc đổi hình mượt, đĩa nhạc quay/dừng êm, danh sách hiện lần lượt
 - **Trước khi chơi**: mỗi game có danh sách bước riêng, chạy trước khi mở game. Ví dụ Forza: mở Hola VPN → nhắc bấm Connect → bấm Xong là vào game. Mở ở menu ⋯ → "Trước khi chơi"
 - **Gara xe**: nhập mẫu xe 3D (.glb hoặc .zip từ Sketchfab, nhiều file một lúc), mục nào cũng chọn được; thêm mục mới thì app tự gợi ý xe ít được dùng nhất

@@ -152,7 +152,7 @@ export function useMusic(notify: (m: string) => void) {
   useEffect(() => {
     const ms = navigator.mediaSession;
     if (!ms) return;
-    ms.metadata = current ? new MediaMetadata({ title: current.title, artist: current.artist ?? "", album: "Cockpit" }) : null;
+    ms.metadata = current ? new MediaMetadata({ title: current.title, artist: current.artist ?? "", album: "kinbanquyen" }) : null;
     ms.setActionHandler("play", toggle);
     ms.setActionHandler("pause", toggle);
     ms.setActionHandler("nexttrack", next);

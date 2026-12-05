@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
@@ -123,19 +124,26 @@ function pixels(t: THREE.Texture): Pixels {
  * mỗi ô nhớ điểm nhô ra xa nhất theo chiều dọc xe. Nhờ tô theo mặt (không theo đỉnh) nên
  * cụm đèn nào nhìn to thì nặng ký hơn, không bị lệch về chỗ có nhiều chi tiết nhỏ.
  */
+type Cell = { k: number; iy: number; iz: number; x: number };
+/** Một mặt tam giác của mẫu xe: mảnh nào, 3 đỉnh nào, rơi vào những ô nào của ảnh chiếu. */
+type TriRef = { mesh: THREE.Mesh; i: [number, number, number]; keys: [number, number, number] };
+
 class FrontView {
-  cells = new Map<number, { iy: number; iz: number; x: number }>();
+  cells = new Map<number, Cell>();
+  refs: TriRef[] = [];
   constructor(private res: number, private head: boolean) {}
   private mark(iy: number, iz: number, x: number) {
     const k = (iy + 4096) * 8192 + (iz + 4096);
     const c = this.cells.get(k);
-    if (!c) this.cells.set(k, { iy, iz, x });
+    if (!c) this.cells.set(k, { k, iy, iz, x });
     else if (this.head ? x > c.x : x < c.x) c.x = x;
+    return k;
   }
-  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) {
+  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, ref?: Omit<TriRef, "keys">) {
     const r = this.res;
     const x = this.head ? Math.max(a.x, b.x, c.x) : Math.min(a.x, b.x, c.x);
-    for (const p of [a, b, c]) this.mark(Math.floor(p.y / r), Math.floor(p.z / r), x);
+    const keys = [a, b, c].map((p) => this.mark(Math.floor(p.y / r), Math.floor(p.z / r), x)) as TriRef["keys"];
+    if (ref) this.refs.push({ ...ref, keys });
     const y0 = Math.floor(Math.min(a.y, b.y, c.y) / r), y1 = Math.floor(Math.max(a.y, b.y, c.y) / r);
     const z0 = Math.floor(Math.min(a.z, b.z, c.z) / r), z1 = Math.floor(Math.max(a.z, b.z, c.z) / r);
     if ((y1 - y0 + 1) * (z1 - z0 + 1) > 4000) return; // mặt quá to: chắc không phải đèn
@@ -156,14 +164,14 @@ class FrontView {
    */
   clusters(all = false) {
     const K = (iy: number, iz: number) => (iy + 4096) * 8192 + (iz + 4096);
-    const core = new Map<number, { iy: number; iz: number; x: number }>();
+    const core = new Map<number, Cell>();
     for (const [k, c] of this.cells) {
       if (this.cells.has(K(c.iy + 1, c.iz)) && this.cells.has(K(c.iy - 1, c.iz)) && this.cells.has(K(c.iy, c.iz + 1)) && this.cells.has(K(c.iy, c.iz - 1)))
         core.set(k, c);
     }
-    const largest = (cells: Map<number, { iy: number; iz: number; x: number }>) => {
+    const largest = (cells: Map<number, Cell>) => {
       const seen = new Set<number>();
-      const best: { iy: number; iz: number; x: number }[][] = [[], []];
+      const best: Cell[][] = [[], []];
       for (const [k0, c0] of cells) {
         if (seen.has(k0)) continue;
         seen.add(k0);
@@ -192,7 +200,7 @@ class FrontView {
       if (all) return [...this.cells.values()].filter((c) => (c.iz >= 0 ? 0 : 1) === side);
       if (thin[side].length < 4) return full[side];
       // đắp lại viền: các ô gốc nằm sát cụm đã gọt
-      const keep = new Map<number, { iy: number; iz: number; x: number }>();
+      const keep = new Map<number, Cell>();
       for (const c of thin[side])
         for (let dy = -1; dy <= 1; dy++)
           for (let dz = -1; dz <= 1; dz++) {
@@ -212,6 +220,7 @@ class FrontView {
         p: new THREE.Vector3(pct(g.map((c) => c.x), this.head ? 0.85 : 0.15), ((y0 + y1) / 2) * r, ((z0 + z1) / 2) * r),
         h: (y1 - y0) * r,
         w: (z1 - z0) * r,
+        keys: new Set(g.map((c) => c.k)),
       };
     });
   }
@@ -241,6 +250,49 @@ function texelKind(px: NonNullable<Pixels>, t: THREE.Texture, color: THREE.Color
  * Chiếu mặt đèn lên mặt phẳng nhìn thẳng từ trước / sau xe, lấy cụm liền nhau lớn nhất mỗi bên
  * rồi lấy tâm khung bao của cụm đó. Không tìm thấy thì ước lượng theo khung xe.
  */
+/**
+ * Lớp sáng phủ đúng lên các mặt của cụm đèn trên mẫu xe (gắn vào chính mảnh đèn đó): khi bật đèn,
+ * lớp này cộng thêm ánh sáng theo màu texture của đèn, nên chỗ bóng LED / mặt phản quang sáng rực còn
+ * vỏ đèn tối vẫn tối. Không có gì đặt bên ngoài xe.
+ */
+function addOverlay(tris: TriRef[], kind: "head" | "tail") {
+  const byMesh = new Map<THREE.Mesh, number[]>();
+  for (const t of tris) {
+    let a = byMesh.get(t.mesh);
+    if (!a) byMesh.set(t.mesh, (a = []));
+    a.push(...t.i);
+  }
+  for (const [mesh, index] of byMesh) {
+    const src = mesh.geometry as THREE.BufferGeometry;
+    const g = new THREE.BufferGeometry();
+    for (const name of ["position", "normal", "uv"]) if (src.attributes[name]) g.setAttribute(name, src.attributes[name]);
+    g.setIndex(index);
+    const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[];
+    const map = mats.find((x) => x?.map)?.map ?? null;
+    const color = kind === "head" ? (map ? new THREE.Color(2.3, 2.4, 2.7) : new THREE.Color(0.9, 0.95, 1.05)) : map ? new THREE.Color(2.4, 0.18, 0.22) : new THREE.Color(0.9, 0.04, 0.07);
+    const mat = new THREE.MeshBasicMaterial({
+      map,
+      color,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -4,
+      toneMapped: false,
+    });
+    const o = new THREE.Mesh(g, mat);
+    o.name = `cockpit-${kind}-glow`;
+    o.userData.lightOverlay = kind;
+    o.renderOrder = 20; // vẽ sau kính đèn trong suốt
+    o.visible = false;
+    o.raycast = () => {}; // không bắt chuột
+    mesh.add(o);
+  }
+}
+
 function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
   const L = size.x / 2;
   const front = L - size.x * 0.22;
@@ -279,7 +331,7 @@ function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
     const pos = geo.attributes.position;
     const idx = geo.index;
     const triCount = idx ? idx.count / 3 : pos.count / 3;
-    const step = Math.max(1, Math.floor(triCount / 60000));
+    const step = Math.max(1, Math.floor(triCount / 150000));
     for (let t = 0; t < triCount; t += step) {
       const i0 = idx ? idx.getX(t * 3) : t * 3;
       const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
@@ -304,19 +356,26 @@ function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
         if (basePx && baseUv && texelKind(basePx, base!, baseColor, 1, uv.fromBufferAttribute(baseUv, i), true) === 2) redPaint++;
       }
       if (redPaint === 3) red = true;
-      if ((kind === "head" && isHead) || (kind === "tail" && isTail)) tiers.named[kind].tri(A, B, C);
-      if (isLight && !(kind === "head" && red && !white)) tiers.loose[kind].tri(A, B, C);
-      if ((kind === "head" && white) || (kind === "tail" && red)) tiers.glow[kind].tri(A, B, C);
+      const ref = { mesh: m, i: [i0, i1, i2] as [number, number, number] };
+      if ((kind === "head" && isHead) || (kind === "tail" && isTail)) tiers.named[kind].tri(A, B, C, ref);
+      if (isLight && !(kind === "head" && red && !white)) tiers.loose[kind].tri(A, B, C, ref);
+      if ((kind === "head" && white) || (kind === "tail" && red)) tiers.glow[kind].tri(A, B, C, ref);
     }
   });
 
   type Found = { p: THREE.Vector3; size: number } | null;
   const pick = (kind: "head" | "tail"): Found[] => {
     for (const name of ["named", "loose", "glow"] as const) {
-      const cl = tiers[name][kind].clusters(name === "named");
+      const view = tiers[name][kind];
+      const cl = view.clusters(name === "named");
       // cụm to bất thường (cả mảng đầu xe dùng chung vật liệu "lights"): bỏ, thử cách sau
-      const ok = cl.map((c) => (c && c.w < size.z * 0.42 && c.h < size.y * 0.4 ? { p: c.p, size: Math.max(c.w, c.h) } : null));
-      if (ok[0] || ok[1]) return ok;
+      const good = cl.map((c) => (c && c.w < size.z * 0.42 && c.h < size.y * 0.4 ? c : null));
+      if (good[0] || good[1]) {
+        const keys = new Set<number>();
+        good.forEach((c) => c?.keys.forEach((k) => keys.add(k)));
+        addOverlay(view.refs.filter((t) => keys.has(t.keys[0]) || keys.has(t.keys[1]) || keys.has(t.keys[2])), kind);
+        return good.map((c) => (c ? { p: c.p, size: Math.max(c.w, c.h) } : null));
+      }
     }
     return [null, null];
   };
@@ -349,7 +408,7 @@ export type GlowMat = { mat: THREE.MeshStandardMaterial; base: number };
  * Vật liệu đèn có phát sáng (đèn pha, đèn hậu trên texture): tách riêng cho từng xe trưng bày để
  * khi bật đèn chỉ chính cụm đèn của xe đó sáng lên, đúng hình dạng đèn thật.
  */
-function glowMaterials(model: THREE.Object3D): GlowMat[] {
+function glowMaterials(model: THREE.Object3D) {
   const out = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   model.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -361,12 +420,14 @@ function glowMaterials(model: THREE.Object3D): GlowMat[] {
       if (!s?.emissive || s.emissive.r + s.emissive.g + s.emissive.b < 0.3) return x;
       if (!s.emissiveMap && !LIGHT_NAME.test(`${names} ${s.name}`)) return x;
       let c = out.get(x);
-      if (!c) out.set(x, (c = s.clone()));
+      if (!c) {
+        out.set(x, (c = s.clone()));
+        c.userData.glowBase = c.emissiveIntensity; // đánh dấu: mỗi xe trưng bày sẽ có bản riêng
+      }
       return c;
     };
     m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
   });
-  return [...out.values()].map((mat) => ({ mat, base: mat.emissiveIntensity }));
 }
 
 /**
@@ -402,31 +463,144 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   model.position.y -= box.min.y;
   wrap.userData.size = box.getSize(new THREE.Vector3());
   wrap.userData.lights = findLights(model, wrap.userData.size);
-  wrap.userData.glow = glowMaterials(model);
+  glowMaterials(model);
   return wrap;
 }
 
+/** Lớp sáng phủ trên đèn của một xe trưng bày. */
+export type LightOverlay = { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; kind: "head" | "tail" };
+export type CarInfo = { size: THREE.Vector3; lights: LightSpots; glow: GlowMat[]; overlays: LightOverlay[] };
+
+/**
+ * Bản sao của mẫu xe đã chuẩn hóa cho một bục trưng bày. Hình học dùng chung (nhẹ), riêng vật liệu
+ * đèn thì mỗi xe một bản để bật đèn xe này không làm sáng xe khác dùng cùng mẫu.
+ */
+function instance(template: THREE.Object3D) {
+  const o = template.clone(true);
+  const copies = new Map<THREE.Material, THREE.Material>();
+  const glow: GlowMat[] = [];
+  const overlays: LightOverlay[] = [];
+  o.traverse((x) => {
+    const m = x as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (m.userData.lightOverlay) {
+      const mat = (m.material as THREE.MeshBasicMaterial).clone();
+      m.material = mat;
+      overlays.push({ mesh: m, mat, kind: m.userData.lightOverlay });
+      return;
+    }
+    const swap = (mat: THREE.Material) => {
+      if (!mat?.userData.glowBase) return mat;
+      let c = copies.get(mat);
+      if (!c) {
+        copies.set(mat, (c = mat.clone()));
+        glow.push({ mat: c as THREE.MeshStandardMaterial, base: mat.userData.glowBase });
+      }
+      return c;
+    };
+    m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
+  });
+  const info: CarInfo = { size: template.userData.size, lights: template.userData.lights, glow, overlays };
+  return { o, info };
+}
+
+/**
+ * Hàng đợi xử lý mẫu xe: lúc mở app có nhiều xe cùng tải, xử lý lần lượt từng xe (xe đang chọn / gần
+ * nhất trước) và nghỉ giữa các xe để giao diện không bị khựng.
+ */
+const templates = new Map<string, Promise<THREE.Object3D>>();
+const queue: { prio: number; run: () => void }[] = [];
+let busy = false;
+function pump() {
+  if (busy || !queue.length) return;
+  queue.sort((a, b) => a.prio - b.prio);
+  busy = true;
+  const job = queue.shift()!;
+  job.run();
+}
+function done() {
+  busy = false;
+  // nhường một khung hình cho giao diện rồi mới làm xe tiếp theo
+  requestAnimationFrame(() => setTimeout(pump, 0));
+}
+function getTemplate(path: string, flip: boolean, prio: number) {
+  const key = `${path}|${flip}`;
+  let p = templates.get(key);
+  if (!p) {
+    p = new Promise<THREE.Object3D>((resolve, reject) => {
+      queue.push({
+        prio,
+        run: () =>
+          loadModel(path)
+            .then((gltf) => {
+              lightenGlass(gltf.scene);
+              resolve(normalize(gltf.scene, flip));
+            })
+            .catch(reject)
+            .finally(done),
+      });
+      pump();
+    });
+    templates.set(key, p);
+    p.catch(() => templates.delete(key));
+  }
+  return p;
+}
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/**
+ * Đưa texture của xe lên card đồ họa trước, mỗi khung hình vài cái, thay vì dồn hết vào khung hình
+ * đầu tiên xe hiện ra (nguyên nhân chính làm app khựng lúc mới mở).
+ */
+async function warmTextures(gl: THREE.WebGLRenderer, o: THREE.Object3D, alive: () => boolean) {
+  const seen = new Set<THREE.Texture>();
+  o.traverse((x) => {
+    const m = x as THREE.Mesh;
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material])
+      for (const v of Object.values(mat ?? {})) if ((v as THREE.Texture)?.isTexture) seen.add(v as THREE.Texture);
+  });
+  let n = 0;
+  for (const t of seen) {
+    if (!alive()) return;
+    gl.initTexture(t);
+    if (++n % 2 === 0) await nextFrame();
+  }
+}
+
 /** Hiện mẫu xe (.glb hoặc .gltf) người dùng nhập; trong lúc tải hoặc nếu lỗi thì hiện xe tự dựng. */
-export function ModelCar({ path, flip, fallbackColor, onSize }: {
+export function ModelCar({ path, flip, fallbackColor, onSize, priority = 0 }: {
   path: string;
   flip: boolean;
   fallbackColor: string;
-  /** báo kích thước xe và vị trí cụm đèn (sau khi chuẩn hóa) để đặt đèn pha, đèn hậu cho đúng chỗ */
-  onSize?: (info: { size: THREE.Vector3; lights: LightSpots; glow: GlowMat[] } | null) => void;
+  /** báo kích thước xe, vị trí cụm đèn và lớp sáng của đèn (sau khi chuẩn hóa) */
+  onSize?: (info: CarInfo | null) => void;
+  /** số nhỏ tải trước (xe đang chọn = 0) */
+  priority?: number;
 }) {
   const [obj, setObj] = useState<THREE.Object3D | null>(null);
   const [failed, setFailed] = useState(false);
+  const { gl, camera, scene } = useThree();
 
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    loadModel(path)
-      .then((gltf) => {
-        lightenGlass(gltf.scene);
+    getTemplate(path, flip, priority)
+      .then(async (t) => {
         if (!alive) return;
-        const o = normalize(gltf.scene, flip);
+        const { o, info } = instance(t);
+        // biên dịch shader trước khi đưa lên cảnh (không chặn khung hình), tránh giật khi xe hiện ra
+        try {
+          await gl.compileAsync(o, camera, scene);
+        } catch {
+          /* trình duyệt không hỗ trợ biên dịch nền: bỏ qua */
+        }
+        if (!alive) return;
+        await warmTextures(gl, o, () => alive);
+        if (!alive) return;
         setObj(o);
-        onSize?.({ size: o.userData.size, lights: o.userData.lights, glow: o.userData.glow });
+        onSize?.(info);
       })
       .catch((e) => {
         console.error("Không tải được mẫu xe:", e);

@@ -349,13 +349,13 @@ pub fn run() {
         ])
         .setup(|app| {
             // --- Biểu tượng dưới khay hệ thống ---
-            let show = MenuItem::with_id(app, "show", "Mở Cockpit", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "Mở kinbanquyen", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Thoát hẳn", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
 
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Cockpit")
+                .tooltip("kinbanquyen")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -392,5 +392,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Không khởi động được Cockpit");
+        .expect("Không khởi động được kinbanquyen");
 }

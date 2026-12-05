@@ -18,7 +18,7 @@ export function TitleBar({ update, onInstall }: Props) {
           <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="1.6" />
           <path d="M12 12 L18 7" stroke="var(--red)" strokeWidth="2" strokeLinecap="round" />
         </svg>
-        <span className="brand-word" data-tauri-drag-region>COCKPIT</span>
+        <span className="brand-word" data-tauri-drag-region>KINBANQUYEN</span>
       </div>
 
       <div className="titlebar-right">
