@@ -149,6 +149,38 @@ export default function App() {
 
   // màn khởi động khi bấm CHƠI: đèn xe bật, camera sà vào đầu xe, viền phim đen
   const [launch, setLaunch] = useState<{ id: string; name: string; at: number; ms: number } | null>(null);
+
+  // Intro khi mở app (cửa cuốn gara + đèn pha). Bấm chuột / phím bất kỳ để bỏ qua.
+  const [intro, setIntro] = useState(() => load<boolean>("cockpit.intro", true));
+  const [introAt, setIntroAt] = useState<number | null>(null);
+  const endIntro = useCallback(() => {
+    setIntro(false);
+    setIntroAt(null);
+  }, []);
+  useEffect(() => {
+    if (!intro) return;
+    // nuốt luôn cú bấm dùng để bỏ qua, không để nó chọn xe / bấm nút phía dưới
+    const swallow = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    const skip = (e: Event) => {
+      swallow(e);
+      ["pointerup", "click"].forEach((t) => window.addEventListener(t, swallow, { capture: true, once: true }));
+      window.setTimeout(() => ["pointerup", "click"].forEach((t) => window.removeEventListener(t, swallow, { capture: true })), 500);
+      endIntro();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+      skip(e);
+    };
+    window.addEventListener("pointerdown", skip, { capture: true });
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", skip, { capture: true });
+      window.removeEventListener("keydown", onKey, { capture: true });
+    };
+  }, [intro, endIntro]);
   const launchTimer = useRef<number | undefined>(undefined);
   /**
    * Nổ máy + màn khởi động + mở chương trình. Game Riot có chọn tài khoản:
@@ -368,7 +400,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.defaultPrevented || running || launch || riotAsk || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.defaultPrevented || intro || running || launch || riotAsk || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -377,7 +409,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, launch, riotAsk, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
+  }, [intro, running, launch, riotAsk, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -393,9 +425,20 @@ export default function App() {
     <div className="app">
       <TitleBar update={updater.state} onInstall={updater.install} />
 
-      <div className={`stage ${launch ? "is-launching" : ""}`} onWheel={launch ? undefined : onWheel}>
+      <div className={`stage ${launch ? "is-launching" : ""} ${intro ? "is-intro" : ""}`} onWheel={launch || intro ? undefined : onWheel}>
         <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active}
-          launch={launch && { id: launch.id, at: launch.at }} />
+          launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} />
+        {intro && (
+          <div className={`intro-overlay ${introAt !== null ? "is-started" : ""}`} aria-hidden>
+            {introAt !== null && (
+              <div className="intro-logo">
+                <div className="intro-word">KINBANQUYEN</div>
+                <div className="intro-line"><i /></div>
+              </div>
+            )}
+            <div className="intro-skip">Bấm phím bất kỳ để bỏ qua</div>
+          </div>
+        )}
         <div className="vignette" />
         <div className="letterbox letterbox-top" aria-hidden />
         <div className="letterbox letterbox-bottom" aria-hidden />

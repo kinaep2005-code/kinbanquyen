@@ -824,3 +824,54 @@ input[type="checkbox"]:active { transform: scale(.85); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ================= Intro khi mở app ================= */
+.stage.is-intro .topbar { opacity: 0; transform: translateY(-14px); pointer-events: none; }
+.stage.is-intro .info { opacity: 0; transform: translateX(-24px); pointer-events: none; }
+.stage.is-intro .player { opacity: 0; transform: translateX(24px); pointer-events: none; }
+.stage.is-intro .hint { opacity: 0; }
+.stage.is-intro .topbar, .stage.is-intro .info, .stage.is-intro .player, .stage.is-intro .hint { animation: none; }
+.intro-overlay {
+  position: absolute; inset: 0; z-index: 6;
+  display: grid; place-items: center;
+  background: #000;
+  pointer-events: none;
+}
+/* lúc đợi xe tải xong: màn đen; bắt đầu intro thì mở dần ra cảnh gara tối */
+.intro-overlay.is-started { animation: introUnveil .7s var(--ease-soft) both; }
+@keyframes introUnveil { from { background: #000; } to { background: transparent; } }
+.intro-logo {
+  position: absolute; left: 50%; bottom: 9%;
+  transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 14px;
+  animation: introOut .5s var(--ease-soft) 3.85s both;
+}
+.intro-word {
+  font-family: var(--font-display);
+  font-size: clamp(34px, 5vw, 68px); line-height: 1;
+  font-weight: 700; letter-spacing: .42em; padding-left: .42em;
+  color: #fff;
+  text-shadow: 0 0 28px rgba(255, 255, 255, .35), 0 2px 0 rgba(0, 0, 0, .4);
+  animation: introWord 1s var(--ease-out) 2.6s both;
+}
+@keyframes introWord {
+  from { opacity: 0; filter: blur(14px); letter-spacing: .9em; }
+  to { opacity: 1; filter: blur(0); letter-spacing: .42em; }
+}
+.intro-line { width: min(40vw, 460px); height: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.intro-line i {
+  display: block; height: 100%; background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  transform-origin: left; animation: introLine .8s var(--ease-out) 2.95s both;
+}
+@keyframes introLine { from { transform: scaleX(0); } }
+@keyframes introOut { to { opacity: 0; transform: translateX(-50%) translateY(10px); } }
+.intro-skip {
+  position: absolute; right: 22px; bottom: 18px;
+  font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .35);
+  animation: fade .6s var(--ease-soft) 1s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-word, .intro-line i { animation-duration: .01s; }
+}

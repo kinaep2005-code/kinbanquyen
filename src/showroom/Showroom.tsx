@@ -4,6 +4,7 @@ import { Environment, Lightformer, MeshReflectorMaterial } from "@react-three/dr
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar, type CarInfo } from "./ModelCar";
 import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
+import { GarageDoor, INTRO, introLights, introRoom } from "./Intro";
 import { sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
@@ -27,6 +28,12 @@ const BACK_Hm = 8;
 const BACK_Wm = BACK_Hm * (BACK_W / BACK_H);
 const BACK_Y = 3.9; // mép dưới sát chân tường, mép trên dưới thanh tab
 const ACCENT = new THREE.Color("#e10a1e");
+
+/** Độ sáng đèn trong phòng 0..1 (intro: tối hẳn rồi bật từng dãy). */
+const room = { k: 1 };
+/** Trạng thái intro của một xe / camera: "wait" = cửa còn đóng, đợi xe tải xong; số = thời điểm bắt đầu. */
+type IntroClock = number | "wait" | null;
+const introTime = (c: IntroClock) => (c === null ? -1 : c === "wait" ? 0 : (performance.now() - c) / 1000);
 
 const entryKey = (e: Entry) => (e === "add" ? "add" : `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`); // màu xe không ảnh hưởng ảnh bìa
 
@@ -131,10 +138,14 @@ type SlotProps = {
   /** đang khởi động xe này (bấm CHƠI): thời điểm bắt đầu (performance.now), null nếu không */
   launchAt: number | null;
   onActivate: () => void;
+  /** chỉ xe đang chọn: intro khi mở app */
+  intro: IntroClock;
+  /** xe đã hiện xong (mẫu xe tải xong) */
+  onReady?: () => void;
 };
 
 /** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm"). */
-function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate, launchAt }: SlotProps) {
+function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate, launchAt, intro, onReady }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
@@ -145,6 +156,10 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
   const [carInfo, setCarInfo] = useState<CarInfo | null>(null);
   const isAdd = entry === "add";
   const texture = useCover(entry, isAdd);
+  // xe tự dựng / thẻ "Thêm": hiện ngay, không phải đợi tải
+  useEffect(() => {
+    if (!car && onReady) onReady();
+  }, [car, onReady]);
   const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
 
   useFrame((_, dt) => {
@@ -166,7 +181,16 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
 
     const t = turntable.current;
     const b = body.current;
-    if (launchAt !== null) {
+    if (intro !== null) {
+      // intro: xe đứng quay đầu ra cửa gara, đèn pha bật theo nhịp nổ máy
+      const base = LAUNCH_YAW + Math.round((t.rotation.y - LAUNCH_YAW) / (Math.PI * 2)) * Math.PI * 2;
+      t.rotation.y = base;
+      lights.current = intro === "wait" ? 0 : introLights(introTime(intro));
+      if (b) {
+        b.position.y = PLATFORM_H;
+        b.rotation.x = b.rotation.z = 0;
+      }
+    } else if (launchAt !== null) {
       // khởi động: ngừng xoay, quay đầu xe vào camera, đèn bật, xe rung theo tiếng máy
       const time = (performance.now() - launchAt) / 1000;
       const c = launchCurve(time);
@@ -234,8 +258,8 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
             )
           ) : (
             <group ref={body} position-y={PLATFORM_H} scale={CAR_SCALE}>
-              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} priority={Math.abs(index - offset.current)} onSize={(v) => { setSpots(v ? v.lights : DEFAULT_LIGHTS); setCarInfo(v); }} /> : <Car color={color} />}
-              {(launchAt !== null || selected) && <CarLights spots={car ? spots : DEFAULT_LIGHTS} glow={car ? carInfo?.glow : undefined} overlays={car ? carInfo?.overlays : undefined} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
+              {car ? <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} priority={Math.abs(index - offset.current)} onSize={(v) => { setSpots(v ? v.lights : DEFAULT_LIGHTS); setCarInfo(v); onReady?.(); }} /> : <Car color={color} />}
+              {(launchAt !== null || intro !== null || selected) && <CarLights spots={car ? spots : DEFAULT_LIGHTS} glow={car ? carInfo?.glow : undefined} overlays={car ? carInfo?.overlays : undefined} level={lights} floorY={-PLATFORM_H / CAR_SCALE} />}
             </group>
           )}
         </group>
@@ -253,20 +277,69 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
   );
 }
 
-type SceneProps = Omit<Props, "active">;
+type SceneProps = Props;
 
 const ENV_NORMAL = 1.25;
 
 /** Toàn bộ cảnh: phòng, đèn đi theo xe đang rê chuột, vòng xe, camera (có zoom). */
-function Scene({ entries, cars, selected, onSelect, onActivate, launch }: SceneProps) {
+function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd }: SceneProps) {
   const offset = useRef(selected);
   const [hover, setHover] = useState<number | null>(null);
   const [zoom, setZoom] = useState(false);
   const clearTimer = useRef<number | undefined>(undefined);
   const scene = useThree((s) => s.scene);
   const launchIndex = launch ? entries.findIndex((e) => e !== "add" && e.id === launch.id) : -1;
+
+  // ---- intro khi mở app: đợi xe đang chọn tải xong (và cửa sổ đang hiện) rồi mới mở cửa gara ----
+  const [carReady, setCarReady] = useState(false);
+  const [introAt, setIntroAt] = useState<number | null>(null);
+  const introClock: IntroClock = !intro ? null : introAt ?? "wait";
+  const fired = useRef(new Set<string>());
+  const markReady = useMemo(() => () => setCarReady(true), []);
+  useEffect(() => {
+    if (!intro || introAt !== null || !active) return;
+    if (!entries.length) {
+      // chưa có game nào để đứng sau cửa: đợi thư viện tải, vẫn trống thì bỏ intro
+      const t = window.setTimeout(() => onIntroEnd?.(), 2500);
+      return () => window.clearTimeout(t);
+    }
+    if (carReady) {
+      const at = performance.now();
+      setIntroAt(at);
+      onIntroStart?.(at);
+      return;
+    }
+    const t = window.setTimeout(() => setCarReady(true), 6000); // mẫu xe tải quá lâu thì cứ mở cửa
+    return () => window.clearTimeout(t);
+  }, [intro, introAt, active, carReady, entries.length, onIntroStart, onIntroEnd]);
+  useEffect(() => {
+    if (!intro) room.k = 1; // bỏ qua intro: bật đèn ngay
+  }, [intro]);
+  const introCar = entries[selected];
+  const introSound = introCar && introCar !== "add" && introCar.car ? cars[introCar.car]?.startSound : null;
+  const doorLights = useRef(0);
+
   useFrame((_, dt) => {
     offset.current = THREE.MathUtils.damp(offset.current, selected, 5, dt);
+    if (introClock !== null) {
+      const t = introTime(introClock);
+      room.k = introClock === "wait" ? 0.02 : introRoom(t);
+      doorLights.current = introClock === "wait" ? 0 : introLights(t);
+      scene.environmentIntensity = ENV_NORMAL * room.k;
+      if (introClock !== "wait") {
+        const once = (key: string, at: number, fn: () => void) => {
+          if (t >= at && !fired.current.has(key)) {
+            fired.current.add(key);
+            fn();
+          }
+        };
+        once("engine", INTRO.engineAt, () => sfx.engine(introSound));
+        once("door", INTRO.doorFrom, () => sfx.door(INTRO.doorTo - INTRO.doorFrom));
+        INTRO.clunks.forEach((at, i) => once(`clunk${i}`, at, () => sfx.clunk(i)));
+        once("end", INTRO.end, () => onIntroEnd?.());
+      }
+      return;
+    }
     // khởi động: phòng tối bớt cho đèn xe nổi lên
     scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, launchIndex >= 0 ? 0.45 : ENV_NORMAL, 3, dt);
   });
@@ -307,7 +380,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch }: SceneP
   };
 
   // đèn rọi: xe đang rê chuột; đang zoom thì luôn sáng xe đang chọn
-  const lit = launchIndex >= 0 ? launchIndex : hover !== null && entries[hover] !== "add" ? hover : zoom ? selected : null;
+  const introT = introTime(introClock);
+  const lit = launchIndex >= 0 ? launchIndex : introClock !== null ? (introT >= INTRO.clunks[0] ? selected : null) : hover !== null && entries[hover] !== "add" ? hover : zoom ? selected : null;
   // nền sau: game đang rê chuột, không rê thì game đang chọn
   const shown = entries[hover ?? selected] ?? entries[selected];
   return (
@@ -318,11 +392,20 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch }: SceneP
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} index={i} offset={offset} selected={i === selected}
           hovered={i === hover} onHover={(on) => hoverSlot(i, on)}
-          onPick={() => pick(i)} onActivate={() => onActivate(i)} launchAt={i === launchIndex && launch ? launch.at : null} />
+          onPick={() => pick(i)} onActivate={() => onActivate(i)} launchAt={i === launchIndex && launch ? launch.at : null}
+          intro={i === selected ? introClock : null} onReady={i === selected ? markReady : undefined} />
       ))}
-      <CameraRig zoom={zoom} launchAt={launchIndex >= 0 && launch ? launch.at : null} />
+      {introClock !== null && <IntroDoor clock={introClock} lights={doorLights} />}
+      <CameraRig zoom={zoom} launchAt={launchIndex >= 0 && launch ? launch.at : null} intro={introClock} />
     </>
   );
+}
+
+/** Cửa cuốn gara của intro, đặt giữa camera và xe đang chọn. */
+function IntroDoor({ clock, lights }: { clock: IntroClock; lights: React.RefObject<number> }) {
+  const at = useRef<number | null>(null);
+  at.current = clock === "wait" || clock === null ? null : clock;
+  return <GarageDoor at={at} z={FRONT_Z + 2.5} lights={lights} />;
 }
 
 /** Vị trí một xe trên vòng trưng bày theo khoảng cách tới xe đang chọn. */
@@ -382,7 +465,7 @@ function LightRig({ offset, index }: { offset: React.RefObject<number>; index: n
 }
 
 /** Camera nghiêng nhẹ theo chuột; khi zoom thì sà xuống gần xe đang chọn. */
-function CameraRig({ zoom, launchAt }: { zoom: boolean; launchAt: number | null }) {
+function CameraRig({ zoom, launchAt, intro }: { zoom: boolean; launchAt: number | null; intro: IntroClock }) {
   const { camera, pointer } = useThree();
   const look = useMemo(() => new THREE.Vector3(0, 1.0, FRONT_Z), []);
   const want = useMemo(() => new THREE.Vector3(), []);
@@ -392,7 +475,20 @@ function CameraRig({ zoom, launchAt }: { zoom: boolean; launchAt: number | null 
     let lookY = zoom ? 0.72 : 1.0;
     let lookX = 0;
     let shake = 0;
-    if (launchAt !== null) {
+    const it = introTime(intro);
+    if (intro !== null && it < INTRO.cameraBack) {
+      // intro: camera thấp, đứng ngay trước cửa cuốn gara
+      want.set(0, 1.0, FRONT_Z + 6.6);
+      base.copy(want);
+      look.set(0, 0.8, FRONT_Z);
+      camera.position.copy(base);
+      camera.lookAt(look);
+      return;
+    } else if (intro !== null) {
+      // cửa mở xong: camera lùi chậm về chỗ cũ
+      want.set(0, 2.1, FRONT_Z + 8.3);
+      speed = 1.5;
+    } else if (launchAt !== null) {
       // khởi động: hạ thấp camera trước đầu xe rồi đẩy chậm vào gần
       const t = (performance.now() - launchAt) / 1000;
       const e = 1 - Math.pow(1 - Math.min(t / 3.8, 1), 3);
@@ -555,6 +651,20 @@ function FloorDetails() {
 /** Phòng trưng bày: sàn bóng, tường sau có vệt đèn, đèn rọi vào xe đang chọn. */
 function Room({ onBackground }: { onBackground: () => void }) {
   const halo = useMemo(() => glowTexture("rgba(225,10,30,0.55)"), []);
+  // đèn phòng theo room.k (intro: tối hẳn rồi bật từng dãy)
+  const amb = useRef<THREE.AmbientLight>(null!);
+  const hemi = useRef<THREE.HemisphereLight>(null!);
+  const red = useRef<THREE.PointLight>(null!);
+  const blue = useRef<THREE.PointLight>(null!);
+  const haloMat = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame(() => {
+    const k = room.k;
+    amb.current.intensity = 0.2 * k;
+    hemi.current.intensity = 0.35 * k;
+    red.current.intensity = 18 * k;
+    blue.current.intensity = 14 * k;
+    haloMat.current.opacity = 0.3 * Math.min(1, k);
+  });
 
   return (
     <>
@@ -571,10 +681,10 @@ function Room({ onBackground }: { onBackground: () => void }) {
         <Lightformer form="ring" intensity={2.5} position={[-4, 4, 6]} scale={2.5} />
         <Lightformer form="rect" intensity={0.8} color="#e10a1e" position={[0, 1.2, -9]} scale={[16, 0.5, 1]} />
       </Environment>
-      <ambientLight intensity={0.2} />
-      <hemisphereLight args={["#aab3c5", "#050507", 0.35]} />
-      <pointLight position={[-7, 2.2, -6]} intensity={18} distance={14} color="#e10a1e" />
-      <pointLight position={[7, 2.2, -6]} intensity={14} distance={14} color="#3b5bff" />
+      <ambientLight ref={amb} intensity={0.2} />
+      <hemisphereLight ref={hemi} args={["#aab3c5", "#050507", 0.35]} />
+      <pointLight ref={red} position={[-7, 2.2, -6]} intensity={18} distance={14} color="#e10a1e" />
+      <pointLight ref={blue} position={[7, 2.2, -6]} intensity={14} distance={14} color="#3b5bff" />
 
       {/* sàn bóng phản chiếu (bấm ra sàn/tường = thoát zoom) */}
       <mesh rotation-x={-Math.PI / 2} onClick={onBackground}>
@@ -588,7 +698,7 @@ function Room({ onBackground }: { onBackground: () => void }) {
       {/* quầng sáng đỏ phía sau */}
       <mesh position={[0, 2.4, FRONT_Z - 6]}>
         <planeGeometry args={[20, 10]} />
-        <meshBasicMaterial map={halo} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0.3} />
+        <meshBasicMaterial ref={haloMat} map={halo} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0.3} />
       </mesh>
 
       {/* tường sau (ảnh bìa game hiện ở đây) + vạch chân tường */}
@@ -616,9 +726,14 @@ type Props = {
   active: boolean;
   /** đang khởi động (vừa bấm CHƠI): id mục và thời điểm bắt đầu */
   launch: { id: string; at: number } | null;
+  /** chạy intro (cửa cuốn gara) khi mở app; false = bỏ qua / đã xong */
+  intro: boolean;
+  onIntroStart?: (at: number) => void;
+  onIntroEnd?: () => void;
 };
 
-export function Showroom({ active, ...rest }: Props) {
+export function Showroom(props: Props) {
+  const { active } = props;
   return (
     <Canvas
       className="showroom-canvas"
@@ -627,7 +742,7 @@ export function Showroom({ active, ...rest }: Props) {
       gl={{ antialias: true, powerPreference: "high-performance" }}
       camera={{ position: [0, 2.1, FRONT_Z + 8.3], fov: 40, near: 0.1, far: 80 }}
     >
-      <Scene {...rest} />
+      <Scene {...props} />
     </Canvas>
   );
 }

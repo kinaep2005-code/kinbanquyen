@@ -5,6 +5,7 @@ import { isTauri } from "../lib/env";
 import type { UpdaterState } from "../lib/useUpdater";
 import { invoke } from "@tauri-apps/api/core";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
+import { load, save } from "../lib/storage";
 import { ENGINE_SOUNDS, getSfxSettings, setSfxSettings, sfx, type EngineSound } from "../lib/sfx";
 
 type Props = {
@@ -33,6 +34,7 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
     setFx(getSfxSettings());
   };
 
+  const [introOn, setIntroOn] = useState(() => load<boolean>("cockpit.intro", true));
   const [soundMsg, setSoundMsg] = useState("");
   const chooseEngine = async () => {
     if (!isTauri) return setSoundMsg("Chỉ chọn được trong app");
@@ -81,6 +83,17 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
           </div>
           <button role="switch" aria-checked={autostart.enabled}
             className={`switch ${autostart.enabled ? "is-on" : ""}`} onClick={autostart.toggle}>
+            <span className="switch-knob" />
+          </button>
+        </section>
+
+        <section className="setting">
+          <div>
+            <div className="setting-title">Intro khi mở app</div>
+            <div className="setting-desc">Cửa cuốn gara kéo lên, đèn pha bật, đèn showroom sáng dần (~4 giây, bấm phím bất kỳ để bỏ qua)</div>
+          </div>
+          <button role="switch" aria-checked={introOn} aria-label="Intro khi mở app"
+            className={`switch ${introOn ? "is-on" : ""}`} onClick={() => { save("cockpit.intro", !introOn); setIntroOn(!introOn); }}>
             <span className="switch-knob" />
           </button>
         </section>

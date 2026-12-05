@@ -9,6 +9,7 @@ Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiệ
 ![Showroom](docs/screenshot-showroom.png)
 
 **Đã có:**
+- **Intro khi mở app** (~4 giây): gara tối, cửa cuốn đóng → nổ máy, đèn pha chớp sáng lọt qua khe cửa → cửa cuốn kéo lên → camera lùi ra, đèn showroom bật từng dãy, chữ KINBANQUYEN hiện lên. Bấm phím / chuột bất kỳ để bỏ qua; tắt được trong Cài đặt
 - **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
 - Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
 - Mỗi mục là một chiếc xe; **rê chuột** để rọi đèn và hiện ảnh bìa trên tường sau, **bấm** để chọn và zoom camera vào xe (Esc / bấm ra sàn / lăn chuột để thu lại), **nháy đúp / Enter / CHƠI** để mở
