@@ -157,7 +157,7 @@ export default function App() {
    */
   const runLaunch = useCallback(
     async (item: LibraryItem, riot?: { acc: RiotAccount; mode: "wait" | "now" }) => {
-      const ms = sfx.engine() || 3200;
+      const ms = sfx.engine(item.car ? carsById[item.car]?.startSound : null) || 3200;
       window.clearTimeout(launchTimer.current);
       setSelectedId(item.id);
       setLaunch({ id: item.id, name: item.name, at: performance.now(), ms });
@@ -188,7 +188,7 @@ export default function App() {
         notify(`Không mở được ${item.name}: ${e}`);
       }
     },
-    [lib, notify, accounts],
+    [lib, notify, accounts, carsById],
   );
   const [riotAsk, setRiotAsk] = useState<{ item: LibraryItem; acc: RiotAccount } | null>(null);
   const startItem = useCallback(
@@ -303,6 +303,25 @@ export default function App() {
     if (made[0]) setSelectedId(made[0].id);
     sfx.chime();
     notify(`Đã thêm ${made.length} mục vào showroom`);
+  };
+
+  /** Tiếng riêng cho một xe: chép file vào AppData/sounds rồi phát thử. */
+  const pickCarSound = async (car: GarageCar, kind: "start" | "rev") => {
+    if (!isTauri) return notify("Chọn file âm thanh chỉ dùng được trong app");
+    const p = await open({ multiple: false, directory: false, title: kind === "start" ? `Tiếng nổ máy cho ${car.name}` : `Tiếng rồ ga cho ${car.name}`,
+      filters: [{ name: "Âm thanh", extensions: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "webm"] }] });
+    if (typeof p !== "string") return;
+    try {
+      const dest = await invoke<string>("save_asset", { kind: "sounds", id: `${car.id}-${kind}`, src: p });
+      await garage.update(car.id, kind === "start" ? { startSound: dest } : { revSound: dest });
+      window.setTimeout(() => (kind === "start" ? sfx.engine(dest) : sfx.rev(dest)), 300);
+    } catch (e) {
+      notify(`Không dùng được file này: ${e}`);
+    }
+  };
+  const clearCarSound = async (car: GarageCar, kind: "start" | "rev") => {
+    await garage.update(car.id, kind === "start" ? { startSound: undefined } : { revSound: undefined });
+    if (isTauri) invoke("delete_asset", { kind: "sounds", id: `${car.id}-${kind}` }).catch(() => {});
   };
 
   const deleteCar = async (car: GarageCar) => {
@@ -434,7 +453,10 @@ export default function App() {
         onPick={(car) => selItem && lib.update(selItem.id, { car })}
         onImport={importCars}
         onFlip={(c) => garage.update(c.id, { flip: !c.flip })}
-        onDelete={deleteCar} />
+        onDelete={deleteCar}
+        onPickSound={pickCarSound}
+        onClearSound={clearCarSound}
+        onTestSound={(c, kind) => (kind === "start" ? sfx.engine(c.startSound) : sfx.rev(c.revSound))} />
       <ScanDialog open={scanOpen} existing={lib.items} onClose={() => setScanOpen(false)} onAdd={addScanned} />
       <ItemDialog open={dialog.open} editing={dialog.editing} cars={garage.cars} suggestedCar={suggestedCar}
         onScan={() => { setDialog({ open: false, editing: null }); setScanOpen(true); }}

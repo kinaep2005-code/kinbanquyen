@@ -31,6 +31,9 @@ export type GarageCar = {
   path: string; // file .glb hoặc .gltf trong AppData
   flip?: boolean; // xoay 180° nếu đầu xe quay ngược
   addedAt: number;
+  /** tiếng riêng của xe này (file trong AppData/sounds); không có thì dùng tiếng chung trong Cài đặt */
+  startSound?: string; // nổ máy, khi bấm CHƠI
+  revSound?: string; // rồ ga, khi bấm vào xe
 };
 
 export const TYPE_LABEL: Record<ItemType, string> = {

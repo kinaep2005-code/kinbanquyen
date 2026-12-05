@@ -57,7 +57,10 @@ export function useGarage() {
   const remove = useCallback(
     async (id: string) => {
       await list.remove(id);
-      if (isTauri) invoke("delete_asset", { kind: "models", id }).catch(() => {});
+      if (isTauri) {
+        invoke("delete_asset", { kind: "models", id }).catch(() => {});
+        for (const k of ["start", "rev"]) invoke("delete_asset", { kind: "sounds", id: `${id}-${k}` }).catch(() => {});
+      }
     },
     [list],
   );

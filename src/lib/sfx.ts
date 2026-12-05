@@ -253,16 +253,17 @@ export const sfx = {
    * nổ không tải êm. Dài ~3,3 giây. Trả về thời gian (ms) để người gọi biết khi nào xong.
    */
   /** Rồ ga (tiếng pô M4 thu thật) khi bấm vào xe để zoom. Bấm liên tục thì ngắt tiếng cũ. */
-  rev() {
+  rev(carSound?: string | null) {
     const c = ac();
     if (!c) return;
     revPlaying?.stop();
-    revPlaying = playClip(c, M4_REV, 3200);
+    revPlaying = playClip(c, carSound || M4_REV, 3200);
   },
-  engine(): number {
+  /** Nổ máy khi bấm CHƠI. carSound: tiếng riêng của xe (nếu có), không thì tiếng chung trong Cài đặt. */
+  engine(carSound?: string | null): number {
     const c = ac();
     if (!c) return 0;
-    const path = enginePath();
+    const path = carSound || enginePath();
     revPlaying?.stop();
     revPlaying = null;
     if (path) return playClip(c, path, 3800).ms;

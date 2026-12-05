@@ -300,7 +300,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch }: SceneP
       else onSelect(i);
       return;
     }
-    if (i !== selected || !zoom) sfx.rev(); // rồ ga khi zoom vào xe
+    const e = entries[i];
+    if (i !== selected || !zoom) sfx.rev(e.car ? cars[e.car]?.revSound : null); // rồ ga khi zoom vào xe
     if (i !== selected) onSelect(i);
     setZoom(true);
   };

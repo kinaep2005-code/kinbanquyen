@@ -9,19 +9,26 @@ type Props = {
   onImport: () => void;
   onFlip: (car: GarageCar) => void;
   onDelete: (car: GarageCar) => void;
+  onPickSound: (car: GarageCar, kind: SoundKind) => void;
+  onClearSound: (car: GarageCar, kind: SoundKind) => void;
+  onTestSound: (car: GarageCar, kind: SoundKind) => void;
   usage: Record<string, number>;
 };
+type SoundKind = "start" | "rev";
+
 
 /**
  * Bảng "Đổi xe" bên phải. Không che showroom: bấm xe nào là xe đó lên bục ngay để xem thử.
  */
-export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDelete, usage }: Props) {
+export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDelete, onPickSound, onClearSound, onTestSound, usage }: Props) {
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [soundOf, setSoundOf] = useState<string | null>(null);
   const open = !!item;
 
   useEffect(() => {
     if (!open) return;
     setConfirm(null);
+    setSoundOf(null);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -53,6 +60,13 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
               <span className="garage-sub">{usage[c.id] ? `${usage[c.id]} mục đang dùng` : "chưa dùng"}</span>
             </button>
             <div className="garage-tools">
+              <button className={`icon-btn ${soundOf === c.id ? "is-on" : ""} ${c.startSound || c.revSound ? "has-sound" : ""}`}
+                title="Tiếng nổ máy / rồ ga của xe này" aria-label={`Âm thanh của ${c.name}`} aria-expanded={soundOf === c.id}
+                onClick={() => setSoundOf((v) => (v === c.id ? null : c.id))}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+                </svg>
+              </button>
               <button className="icon-btn" title="Xoay đầu xe 180°" aria-label={`Xoay ${c.name} 180 độ`} onClick={() => onFlip(c)}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
                   <path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" />
@@ -69,6 +83,25 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
                 )}
               </button>
             </div>
+            {soundOf === c.id && (
+              <div className="garage-sounds">
+                {(["start", "rev"] as const).map((kind) => {
+                  const file = kind === "start" ? c.startSound : c.revSound;
+                  return (
+                    <div className="gs-row" key={kind}>
+                      <span className="gs-label" title={kind === "start" ? "Phát khi bấm CHƠI" : "Phát khi bấm vào xe"}>{kind === "start" ? "Nổ máy" : "Rồ ga"}</span>
+                      <span className={`gs-file ${file ? "is-own" : ""}`} title={file}>{file ? "Tiếng riêng" : "Tiếng chung"}</span>
+                      <button className="icon-btn" title="Nghe thử" aria-label="Nghe thử" onClick={() => onTestSound(c, kind)}>
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden><path d="M8 5l11 7-11 7z" fill="currentColor" /></svg>
+                      </button>
+                      <button className="btn is-small" onClick={() => onPickSound(c, kind)}>{file ? "Đổi…" : "Chọn…"}</button>
+                      {file && <button className="icon-btn" title="Dùng lại tiếng chung" aria-label="Bỏ tiếng riêng" onClick={() => onClearSound(c, kind)}>✕</button>}
+                    </div>
+                  );
+                })}
+                <p className="gs-note">Nổ máy phát khi bấm CHƠI, rồ ga khi bấm vào xe. File mp3, m4a, wav, ogg…, phát tối đa 8 giây.</p>
+              </div>
+            )}
           </li>
         ))}
       </ul>
