@@ -430,12 +430,6 @@ export default function App() {
           launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} />
         {intro && (
           <div className={`intro-overlay ${introAt !== null ? "is-started" : ""}`} aria-hidden>
-            {introAt !== null && (
-              <div className="intro-logo">
-                <div className="intro-word">KINBANQUYEN</div>
-                <div className="intro-line"><i /></div>
-              </div>
-            )}
             <div className="intro-skip">Bấm phím bất kỳ để bỏ qua</div>
           </div>
         )}
@@ -475,7 +469,7 @@ export default function App() {
         <div className="hint" key={query && filtered.length === 0 ? "nf" : "hint"}>
           {query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
-            : "Rê chuột để rọi đèn · bấm vào xe để zoom (Esc hoặc bấm ra ngoài để thu lại) · nháy đúp hoặc Enter để mở"}
+            : "Kéo xe: xoay xe · kéo chỗ trống / chuột phải: xoay camera · lăn chuột: gần xa · Esc: thu lại · nháy đúp / Enter: mở"}
         </div>
 
         <MiniPlayer music={music} onOpen={() => setPanel(panel === "music" ? null : "music")} />

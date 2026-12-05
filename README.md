@@ -9,9 +9,10 @@ Rê chuột lên xe nào thì đèn rọi vào xe đó và ảnh bìa game hiệ
 ![Showroom](docs/screenshot-showroom.png)
 
 **Đã có:**
-- **Intro khi mở app** (~4 giây): gara tối, cửa cuốn đóng → nổ máy, đèn pha chớp sáng lọt qua khe cửa → cửa cuốn kéo lên → camera lùi ra, đèn showroom bật từng dãy, chữ KINBANQUYEN hiện lên. Bấm phím / chuột bất kỳ để bỏ qua; tắt được trong Cài đặt
+- **Intro khi mở app** (~4 giây): gara tối, cửa cuốn đóng → nổ máy, đèn pha chớp sáng lọt qua khe cửa → cửa cuốn kéo lên → camera lùi ra, đèn showroom bật từng dãy rồi vào giao diện chính. Bấm phím / chuột bất kỳ để bỏ qua; tắt được trong Cài đặt
 - **Quét máy**: tìm game Steam (kèm ảnh bìa có sẵn trên máy), Epic, và shortcut trong Start Menu / Desktop (Riot, Battle.net, phần mềm chuột phím, Discord…), tick chọn rồi thêm một lần
 - Thư viện game / ứng dụng / công cụ: thêm tay từ file `.exe`, `.lnk`, `.url`; lọc theo danh mục; tìm kiếm
+- **Điều khiển tự do**: kéo chuột trên xe để xoay xe (thả tay xe còn trôi nhẹ), kéo chỗ trống hoặc chuột phải để xoay camera vòng quanh xe, lăn chuột để lại gần / ra xa (lăn ra hết cỡ là về hàng xe), Esc để thu lại
 - Mỗi mục là một chiếc xe; **rê chuột** để rọi đèn và hiện ảnh bìa trên tường sau, **bấm** để chọn và zoom camera vào xe (Esc / bấm ra sàn / lăn chuột để thu lại), **nháy đúp / Enter / CHƠI** để mở
 - **Màn khởi động** khi bấm CHƠI: xe đứng tại chỗ ngừng xoay, quay đầu vào camera, chính các cụm đèn pha / đèn hậu trên mẫu xe 3D chớp rồi sáng lên, xe rung theo tiếng pô, camera hạ thấp đẩy vào đầu xe, viền phim đen trên dưới
 - Chuyển động mượt cho giao diện: vạch chân trượt theo tab, bảng thông tin hiện lần lượt, hộp thoại/bảng bên phải trượt vào, xe mới hiện ra nảy nhẹ; gợn sóng tại chỗ bấm, nút phát nhạc đổi hình mượt, đĩa nhạc quay/dừng êm, danh sách hiện lần lượt

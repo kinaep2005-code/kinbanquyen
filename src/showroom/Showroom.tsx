@@ -35,6 +35,25 @@ const room = { k: 1 };
 type IntroClock = number | "wait" | null;
 const introTime = (c: IntroClock) => (c === null ? -1 : c === "wait" ? 0 : (performance.now() - c) / 1000);
 
+/* Camera xoay quanh xe đang chọn (toạ độ cầu quanh ORBIT_C) */
+type Orbit = { az: number; el: number; dist: number };
+const ORBIT_C = new THREE.Vector3(0, 0.72, FRONT_Z);
+const ZOOM_VIEW: Orbit = { az: 0.354, el: 0.128, dist: 4.95 }; // góc 3/4 khi bấm vào xe
+const ORBIT_MIN = 2.8;
+const ORBIT_MAX = 7.5;
+function toOrbit(p: THREE.Vector3, o: Orbit) {
+  const x = p.x - ORBIT_C.x, y = p.y - ORBIT_C.y, z = p.z - ORBIT_C.z;
+  o.dist = Math.max(0.01, Math.hypot(x, y, z));
+  o.el = Math.asin(THREE.MathUtils.clamp(y / o.dist, -1, 1));
+  o.az = Math.atan2(x, z);
+}
+function fromOrbit(o: Orbit, out: THREE.Vector3) {
+  const c = Math.cos(o.el) * o.dist;
+  out.set(ORBIT_C.x + Math.sin(o.az) * c, ORBIT_C.y + Math.sin(o.el) * o.dist, ORBIT_C.z + Math.cos(o.az) * c);
+}
+/** Xoay xe bằng chuột: pending = góc kéo chưa áp dụng, vel = quán tính khi thả tay, manual = đã tự xoay (ngừng tự quay). */
+type Turn = { pending: number; vel: number; manual: boolean; held: boolean };
+
 const entryKey = (e: Entry) => (e === "add" ? "add" : `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}`); // màu xe không ảnh hưởng ảnh bìa
 
 let fontsPromise: Promise<unknown> | null = null;
@@ -142,10 +161,14 @@ type SlotProps = {
   intro: IntroClock;
   /** xe đã hiện xong (mẫu xe tải xong) */
   onReady?: () => void;
+  /** xoay xe bằng chuột (chỉ dùng cho xe đang chọn) */
+  turn: React.RefObject<Turn>;
+  /** nhấn chuột xuống trên xe đang chọn (để biết kéo chuột là xoay xe hay xoay camera) */
+  onPress: () => void;
 };
 
 /** Một vị trí trưng bày: bục xoay + xe (hoặc thẻ "Thêm"). */
-function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate, launchAt, intro, onReady }: SlotProps) {
+function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, onActivate, launchAt, intro, onReady, turn, onPress }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const turntable = useRef<THREE.Group>(null!);
   const ring = useRef<THREE.MeshBasicMaterial>(null!);
@@ -204,9 +227,19 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
         b.rotation.z = Math.sin(time * 37 + 1) * 0.004 * k;
       }
     } else {
-      // xe đang chọn: bục xoay chậm; xe khác: quay về góc 3/4
-      if (selected) t.rotation.y += dt * 0.25;
-      else {
+      // xe đang chọn: bục xoay chậm, hoặc theo tay kéo chuột (có quán tính); xe khác: quay về góc 3/4
+      if (selected) {
+        const u = turn.current;
+        if (u.pending) {
+          t.rotation.y += u.pending;
+          u.vel = THREE.MathUtils.lerp(u.vel, u.pending / Math.max(dt, 1 / 144), 0.5);
+          u.pending = 0;
+        } else if (u.held) u.vel = THREE.MathUtils.damp(u.vel, 0, 14, dt); // giữ chuột đứng yên: thả ra không trôi
+        else if (u.manual) {
+          t.rotation.y += u.vel * dt;
+          u.vel = THREE.MathUtils.damp(u.vel, 0, 2.2, dt);
+        } else t.rotation.y += dt * 0.25;
+      } else {
         const base = CAR_YAW + Math.round((t.rotation.y - CAR_YAW) / (Math.PI * 2)) * Math.PI * 2;
         t.rotation.y = THREE.MathUtils.damp(t.rotation.y, base, 3, dt);
       }
@@ -225,18 +258,19 @@ function Slot({ entry, car, index, offset, selected, hovered, onHover, onPick, o
     e.stopPropagation();
     if (!hovered) sfx.tick();
     onHover(true);
-    document.body.style.cursor = "pointer";
+    if (!document.body.classList.contains("is-dragging")) document.body.style.cursor = selected && !isAdd ? "grab" : "pointer";
   };
   const out = () => {
     onHover(false);
-    document.body.style.cursor = "";
+    if (!document.body.classList.contains("is-dragging")) document.body.style.cursor = "";
   };
   useEffect(() => () => void (document.body.style.cursor = ""), []);
 
   return (
     <group ref={root}>
       <group
-        onClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); onPick(); }}
+        onClick={(e) => { if (!root.current.visible || e.delta > 6) return; e.stopPropagation(); onPick(); }}
+        onPointerDown={() => { if (selected && !isAdd && root.current.visible) onPress(); }}
         onDoubleClick={(e) => { if (!root.current.visible) return; e.stopPropagation(); onActivate(); }}
         onPointerOver={over}
         onPointerOut={out}
@@ -288,6 +322,13 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const [zoom, setZoom] = useState(false);
   const clearTimer = useRef<number | undefined>(undefined);
   const scene = useThree((s) => s.scene);
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const orbit = useRef<Orbit>({ ...ZOOM_VIEW });
+  const turn = useRef<Turn>({ pending: 0, vel: 0, manual: false, held: false });
+  const pressCar = useRef(false);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const launchIndex = launch ? entries.findIndex((e) => e !== "add" && e.id === launch.id) : -1;
 
   // ---- intro khi mở app: đợi xe đang chọn tải xong (và cửa sổ đang hiện) rồi mới mở cửa gara ----
@@ -345,16 +386,115 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   });
   useEffect(() => () => window.clearTimeout(clearTimer.current), []);
 
+  // ---- điều khiển bằng chuột ----
+  // kéo trên xe đang chọn = xoay xe; kéo chỗ trống hoặc chuột phải = xoay camera quanh xe;
+  // lăn chuột khi đang xem xe = gần / xa (lăn ra hết cỡ thì thoát về hàng xe)
+  const blocked = useRef(false);
+  blocked.current = !!launch || !!intro;
+  useEffect(() => {
+    // đổi xe khác / thoát xem xe: xe tự quay lại như cũ
+    turn.current.manual = false;
+    turn.current.vel = 0;
+  }, [selected, zoom]);
+  useEffect(() => {
+    const el = gl.domElement;
+    let start: { x: number; y: number; button: number } | null = null;
+    let mode: "car" | "cam" | null = null;
+    let lx = 0;
+    let ly = 0;
+    let lastWheel = 0;
+    let swallowUntil = 0;
+    const down = (e: PointerEvent) => {
+      if (blocked.current || (e.button !== 0 && e.button !== 2)) return;
+      start = { x: e.clientX, y: e.clientY, button: e.button };
+      lx = e.clientX;
+      ly = e.clientY;
+      mode = null;
+    };
+    const move = (e: PointerEvent) => {
+      if (!start) return;
+      if (blocked.current) return end();
+      if (!mode) {
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
+        mode = start.button === 0 && pressCar.current ? "car" : "cam";
+        if (mode === "cam" && !zoomRef.current) {
+          // đang ở hàng xe: bắt đầu xoay camera từ đúng chỗ camera đang đứng
+          toOrbit(camera.position, orbit.current);
+          orbit.current.dist = THREE.MathUtils.clamp(orbit.current.dist, ORBIT_MIN, ORBIT_MAX);
+          setZoom(true);
+        }
+        if (mode === "car") turn.current.held = true;
+        document.body.classList.add("is-dragging");
+        document.body.style.cursor = "grabbing";
+      }
+      const dx = e.clientX - lx;
+      const dy = e.clientY - ly;
+      lx = e.clientX;
+      ly = e.clientY;
+      if (mode === "car") {
+        turn.current.pending += dx * 0.012;
+        turn.current.manual = true;
+      } else {
+        const o = orbit.current;
+        o.az -= dx * 0.0065;
+        o.el = THREE.MathUtils.clamp(o.el + dy * 0.0045, -0.04, 1.2);
+      }
+    };
+    const end = () => {
+      if (mode) {
+        document.body.classList.remove("is-dragging");
+        document.body.style.cursor = "";
+      }
+      turn.current.held = false;
+      start = null;
+      mode = null;
+      pressCar.current = false;
+    };
+    const menu = (e: Event) => e.preventDefault();
+    const wheel = (e: WheelEvent) => {
+      const now = performance.now();
+      if (now < swallowUntil) {
+        // phần đuôi của cú lăn vừa thoát zoom (kể cả quán tính touchpad): đừng để nó chuyển sang xe khác
+        swallowUntil = now + 400;
+        e.stopPropagation();
+        return;
+      }
+      if (!zoomRef.current || blocked.current) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const o = orbit.current;
+      const fresh = now - lastWheel > 350;
+      lastWheel = now;
+      if (e.deltaY > 0 && o.dist >= ORBIT_MAX - 0.01 && fresh) {
+        setZoom(false);
+        swallowUntil = now + 450;
+        return;
+      }
+      o.dist = THREE.MathUtils.clamp(o.dist * Math.exp(e.deltaY * 0.0011), ORBIT_MIN, ORBIT_MAX);
+    };
+    el.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("blur", end);
+    el.addEventListener("contextmenu", menu);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      end();
+      el.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("blur", end);
+      el.removeEventListener("contextmenu", menu);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [gl, camera]);
+
   // thoát zoom: Esc, lăn chuột, hoặc khi chọn sang thẻ "Thêm"
   useEffect(() => {
     if (!zoom) return;
-    const off = (e: Event) => (e.type !== "keydown" || (e as KeyboardEvent).key === "Escape") && setZoom(false);
+    const off = (e: KeyboardEvent) => e.key === "Escape" && setZoom(false);
     window.addEventListener("keydown", off);
-    window.addEventListener("wheel", off, { passive: true });
-    return () => {
-      window.removeEventListener("keydown", off);
-      window.removeEventListener("wheel", off);
-    };
+    return () => window.removeEventListener("keydown", off);
   }, [zoom]);
   useEffect(() => {
     if (entries[selected] === "add") setZoom(false);
@@ -375,6 +515,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     }
     const e = entries[i];
     if (i !== selected || !zoom) sfx.rev(e.car ? cars[e.car]?.revSound : null); // rồ ga khi zoom vào xe
+    if (!zoom) Object.assign(orbit.current, ZOOM_VIEW); // vào xem xe: góc 3/4 quen thuộc
     if (i !== selected) onSelect(i);
     setZoom(true);
   };
@@ -393,10 +534,11 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} index={i} offset={offset} selected={i === selected}
           hovered={i === hover} onHover={(on) => hoverSlot(i, on)}
           onPick={() => pick(i)} onActivate={() => onActivate(i)} launchAt={i === launchIndex && launch ? launch.at : null}
-          intro={i === selected ? introClock : null} onReady={i === selected ? markReady : undefined} />
+          intro={i === selected ? introClock : null} onReady={i === selected ? markReady : undefined}
+          turn={turn} onPress={() => (pressCar.current = true)} />
       ))}
       {introClock !== null && <IntroDoor clock={introClock} lights={doorLights} />}
-      <CameraRig zoom={zoom} launchAt={launchIndex >= 0 && launch ? launch.at : null} intro={introClock} />
+      <CameraRig zoom={zoom} launchAt={launchIndex >= 0 && launch ? launch.at : null} intro={introClock} orbit={orbit} />
     </>
   );
 }
@@ -464,15 +606,25 @@ function LightRig({ offset, index }: { offset: React.RefObject<number>; index: n
   );
 }
 
-/** Camera nghiêng nhẹ theo chuột; khi zoom thì sà xuống gần xe đang chọn. */
-function CameraRig({ zoom, launchAt, intro }: { zoom: boolean; launchAt: number | null; intro: IntroClock }) {
+/**
+ * Camera. Ở hàng xe: nghiêng nhẹ theo chuột. Khi xem xe (zoom): xoay quanh xe đang chọn theo `orbit`
+ * (người dùng kéo chuột / lăn chuột). Vị trí luôn được làm mượt theo toạ độ cầu quanh xe, nên đi
+ * vòng quanh xe chứ không cắt thẳng qua thân xe.
+ */
+function CameraRig({ zoom, launchAt, intro, orbit }: { zoom: boolean; launchAt: number | null; intro: IntroClock; orbit: React.RefObject<Orbit> }) {
   const { camera, pointer } = useThree();
   const look = useMemo(() => new THREE.Vector3(0, 1.0, FRONT_Z), []);
   const want = useMemo(() => new THREE.Vector3(), []);
   const base = useMemo(() => new THREE.Vector3().copy(camera.position), [camera]);
+  const cur = useMemo(() => {
+    const o: Orbit = { az: 0, el: 0, dist: 1 };
+    toOrbit(camera.position, o);
+    return o;
+  }, [camera]);
+  const overview = useMemo<Orbit>(() => ({ az: 0, el: 0, dist: 1 }), []);
   useFrame((_, dt) => {
     let speed = 3.2;
-    let lookY = zoom ? 0.72 : 1.0;
+    let lookY = zoom ? ORBIT_C.y : 1.0;
     let lookX = 0;
     let shake = 0;
     const it = introTime(intro);
@@ -483,25 +635,48 @@ function CameraRig({ zoom, launchAt, intro }: { zoom: boolean; launchAt: number 
       look.set(0, 0.8, FRONT_Z);
       camera.position.copy(base);
       camera.lookAt(look);
+      toOrbit(base, cur);
       return;
-    } else if (intro !== null) {
-      // cửa mở xong: camera lùi chậm về chỗ cũ
-      want.set(0, 2.1, FRONT_Z + 8.3);
-      speed = 1.5;
-    } else if (launchAt !== null) {
-      // khởi động: hạ thấp camera trước đầu xe rồi đẩy chậm vào gần
-      const t = (performance.now() - launchAt) / 1000;
-      const e = 1 - Math.pow(1 - Math.min(t / 3.8, 1), 3);
-      want.set(THREE.MathUtils.lerp(2.9, 2.0, e), THREE.MathUtils.lerp(0.95, 0.68, e), FRONT_Z + THREE.MathUtils.lerp(5.6, 4.2, e));
-      lookY = 0.52;
-      lookX = 0.15;
-      speed = 2.6;
-      shake = launchCurve(t).shake;
-    } else if (zoom) want.set(1.7 + pointer.x * 0.6, 1.35 + pointer.y * 0.15, FRONT_Z + 4.6);
-    else want.set(pointer.x * 0.4, 2.1 + pointer.y * 0.15, FRONT_Z + 8.3);
-    base.x = THREE.MathUtils.damp(base.x, want.x, speed, dt);
-    base.y = THREE.MathUtils.damp(base.y, want.y, speed, dt);
-    base.z = THREE.MathUtils.damp(base.z, want.z, speed, dt);
+    }
+    if (intro !== null || launchAt !== null) {
+      if (intro !== null) {
+        // cửa mở xong: camera lùi chậm về chỗ cũ
+        want.set(0, 2.1, FRONT_Z + 8.3);
+        lookY = 1.0;
+        speed = 1.5;
+      } else {
+        // khởi động: hạ thấp camera trước đầu xe rồi đẩy chậm vào gần
+        const t = (performance.now() - launchAt!) / 1000;
+        const e = 1 - Math.pow(1 - Math.min(t / 3.8, 1), 3);
+        want.set(THREE.MathUtils.lerp(2.9, 2.0, e), THREE.MathUtils.lerp(0.95, 0.68, e), FRONT_Z + THREE.MathUtils.lerp(5.6, 4.2, e));
+        lookY = 0.52;
+        lookX = 0.15;
+        speed = 2.6;
+        shake = launchCurve(t).shake;
+      }
+      base.x = THREE.MathUtils.damp(base.x, want.x, speed, dt);
+      base.y = THREE.MathUtils.damp(base.y, want.y, speed, dt);
+      base.z = THREE.MathUtils.damp(base.z, want.z, speed, dt);
+      toOrbit(base, cur); // để lúc trả lại quyền điều khiển camera không bị giật
+    } else {
+      let o: Orbit;
+      if (zoom) {
+        o = orbit.current;
+        speed = 5;
+      } else {
+        // hàng xe: đứng xa phía trước, nghiêng nhẹ theo chuột
+        overview.az = pointer.x * 0.048;
+        overview.el = 0.165 + pointer.y * 0.018;
+        overview.dist = 8.41;
+        o = overview;
+      }
+      // đi đường ngắn nhất về góc đích (người dùng có thể đã xoay camera nhiều vòng)
+      const az = o.az + Math.round((cur.az - o.az) / (Math.PI * 2)) * Math.PI * 2;
+      cur.az = THREE.MathUtils.damp(cur.az, az, speed, dt);
+      cur.el = THREE.MathUtils.damp(cur.el, o.el, speed, dt);
+      cur.dist = THREE.MathUtils.damp(cur.dist, o.dist, speed, dt);
+      fromOrbit(cur, base);
+    }
     look.x = THREE.MathUtils.damp(look.x, lookX, speed, dt);
     look.y = THREE.MathUtils.damp(look.y, lookY, speed, dt);
     camera.position.copy(base);
@@ -687,7 +862,7 @@ function Room({ onBackground }: { onBackground: () => void }) {
       <pointLight ref={blue} position={[7, 2.2, -6]} intensity={14} distance={14} color="#3b5bff" />
 
       {/* sàn bóng phản chiếu (bấm ra sàn/tường = thoát zoom) */}
-      <mesh rotation-x={-Math.PI / 2} onClick={onBackground}>
+      <mesh rotation-x={-Math.PI / 2} onClick={(e) => e.delta < 6 && onBackground()}>
         <planeGeometry args={[80, 80]} />
         <MeshReflectorMaterial blur={[260, 70]} resolution={512} mixBlur={0.9} mixStrength={45} roughness={0.75}
           depthScale={1.2} minDepthThreshold={0.4} maxDepthThreshold={1.4} color="#0d0d10" metalness={0.7} mirror={0.8} />
@@ -702,7 +877,7 @@ function Room({ onBackground }: { onBackground: () => void }) {
       </mesh>
 
       {/* tường sau (ảnh bìa game hiện ở đây) + vạch chân tường */}
-      <mesh position={[0, 6, -16]} onClick={onBackground}>
+      <mesh position={[0, 6, -16]} onClick={(e) => e.delta < 6 && onBackground()}>
         <planeGeometry args={[90, 14]} />
         <meshStandardMaterial color="#0b0b0e" roughness={0.9} />
       </mesh>
