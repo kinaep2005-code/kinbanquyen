@@ -493,6 +493,10 @@ export default function App() {
         onDelete={deleteCar}
         onPickSound={pickCarSound}
         onClearSound={clearCarSound}
+        onSetBuiltin={(c, builtin) => {
+          garage.update(c.id, { builtin });
+          window.setTimeout(() => sfx.engine(carSound({ ...c, builtin }, "start")), 150); // nghe thử luôn
+        }}
         onTestSound={(c, kind) => (kind === "start" ? sfx.engine(carSound(c, "start")) : sfx.rev(carSound(c, "rev")))} />
       <ScanDialog open={scanOpen} existing={lib.items} onClose={() => setScanOpen(false)} onAdd={addScanned} />
       <ItemDialog open={dialog.open} editing={dialog.editing} cars={garage.cars} suggestedCar={suggestedCar}

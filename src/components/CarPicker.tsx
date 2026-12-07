@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { GarageCar, LibraryItem } from "../library/types";
-import { builtinSound } from "../lib/sfx";
+import { BUILTIN, builtinSound, guessBuiltin } from "../lib/sfx";
 
 type Props = {
   item: LibraryItem | null;
@@ -13,6 +13,7 @@ type Props = {
   onPickSound: (car: GarageCar, kind: SoundKind) => void;
   onClearSound: (car: GarageCar, kind: SoundKind) => void;
   onTestSound: (car: GarageCar, kind: SoundKind) => void;
+  onSetBuiltin: (car: GarageCar, builtin: string | undefined) => void;
   usage: Record<string, number>;
 };
 type SoundKind = "start" | "rev";
@@ -21,7 +22,7 @@ type SoundKind = "start" | "rev";
 /**
  * Bảng "Đổi xe" bên phải. Không che showroom: bấm xe nào là xe đó lên bục ngay để xem thử.
  */
-export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDelete, onPickSound, onClearSound, onTestSound, usage }: Props) {
+export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDelete, onPickSound, onClearSound, onTestSound, onSetBuiltin, usage }: Props) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [soundOf, setSoundOf] = useState<string | null>(null);
   const open = !!item;
@@ -86,6 +87,15 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
             </div>
             {soundOf === c.id && (
               <div className="garage-sounds">
+                <div className="gs-row gs-set">
+                  <span className="gs-label">Bộ tiếng</span>
+                  <select className="select gs-select" aria-label={`Bộ tiếng của ${c.name}`} value={c.builtin ?? ""}
+                    onChange={(e) => onSetBuiltin(c, e.target.value || undefined)}>
+                    <option value="">Tự nhận: {guessBuiltin(c)?.label ?? "không rõ (tiếng chung)"}</option>
+                    {BUILTIN.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                    <option value="none">Tiếng chung (trong Cài đặt)</option>
+                  </select>
+                </div>
                 {(["start", "rev"] as const).map((kind) => {
                   const file = kind === "start" ? c.startSound : c.revSound;
                   const builtin = !file && builtinSound(c);
@@ -103,7 +113,7 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
                     </div>
                   );
                 })}
-                <p className="gs-note">Nổ máy phát khi bấm CHƠI, rồ ga khi bấm vào xe. Audi R8, Porsche, BMW có sẵn tiếng thu thật; xe khác dùng tiếng chung hoặc chọn file riêng (mp3, m4a, wav, ogg…, tối đa 8 giây).</p>
+                <p className="gs-note">Nổ máy phát khi bấm CHƠI, rồ ga khi bấm vào xe. Có sẵn tiếng thu thật của Audi R8, Porsche, BMW: app tự nhận theo tên xe, hoặc bạn chọn ở ô Bộ tiếng. Xe khác dùng tiếng chung trong Cài đặt, hoặc chọn file riêng (mp3, m4a, wav, ogg…, tối đa 8 giây).</p>
               </div>
             )}
           </li>

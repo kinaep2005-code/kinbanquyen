@@ -19,26 +19,30 @@ const M4_REV = "/sounds/m4-ro-ga.mp3"; // bấm vào xe (zoom)
  * Tiếng thu thật có sẵn theo mẫu xe, nhận ra từ tên / đường dẫn mẫu xe trong gara.
  * BMW đứng trước vì tên "BMW M4 GT3" cũng có chữ GT3.
  */
-const BUILTIN: { test: RegExp; label: string; start: string; rev: string }[] = [
-  { test: /bmw|m[2-8]/i, label: "BMW", start: "/sounds/bmw-no-may.mp3", rev: M4_REV },
-  { test: /audi|r8/i, label: "Audi R8", start: "/sounds/r8-no-may.mp3", rev: "/sounds/r8-ro-ga.mp3" },
-  { test: /porsche|911|gt3|718|cayman|boxster/i, label: "Porsche 911", start: "/sounds/911-no-may.mp3", rev: "/sounds/911-ro-ga.mp3" },
+export const BUILTIN: { id: string; test: RegExp; label: string; start: string; rev: string }[] = [
+  { id: "bmw", test: /bmw|m[2-8]/i, label: "BMW", start: "/sounds/bmw-no-may.mp3", rev: M4_REV },
+  { id: "r8", test: /audi|r8/i, label: "Audi R8", start: "/sounds/r8-no-may.mp3", rev: "/sounds/r8-ro-ga.mp3" },
+  { id: "911", test: /porsche|911|gt3|718|cayman|boxster/i, label: "Porsche 911", start: "/sounds/911-no-may.mp3", rev: "/sounds/911-ro-ga.mp3" },
 ];
-type SoundCar = { name: string; path: string; startSound?: string; revSound?: string };
-/** Tiếng có sẵn hợp với mẫu xe này (nếu có). */
-export function builtinSound(car: SoundCar) {
+type SoundCar = { name: string; path: string; startSound?: string; revSound?: string; builtin?: string };
+/** Bộ tiếng có sẵn tự nhận theo tên xe (khi chưa chọn tay). */
+export function guessBuiltin(car: SoundCar) {
   const s = `${car.name} ${car.path.split(/[\\/]/).pop() ?? ""}`.replace(/[_\-.]+/g, " ");
   return BUILTIN.find((b) => b.test.test(s)) ?? null;
 }
+/** Bộ tiếng có sẵn của xe: chọn tay ở ô Bộ tiếng trong Đổi xe, hoặc tự nhận theo tên. */
+export function builtinSound(car: SoundCar) {
+  if (car.builtin === "none") return null;
+  return BUILTIN.find((b) => b.id === car.builtin) ?? guessBuiltin(car);
+}
 /**
- * Tiếng của một xe: file riêng người dùng chọn > tiếng có sẵn theo mẫu xe > null (dùng tiếng chung).
- * Tiếng có sẵn chỉ thay tiếng nổ máy chung khi Cài đặt đang để mặc định (tiếng thu thật).
+ * Tiếng của một xe: file riêng người dùng chọn > bộ tiếng có sẵn của xe > null (dùng tiếng chung trong Cài đặt).
+ * Bộ tiếng của xe luôn được ưu tiên hơn tiếng chung, kể cả khi Cài đặt đang chọn file riêng / tự tạo.
  */
 export function carSound(car: SoundCar | null | undefined, kind: "start" | "rev"): string | null {
   if (!car) return null;
   const own = kind === "start" ? car.startSound : car.revSound;
   if (own) return own;
-  if (kind === "start" && settings.engineSound !== "m4") return null;
   const b = builtinSound(car);
   return b ? (kind === "start" ? b.start : b.rev) : null;
 }

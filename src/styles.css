@@ -445,6 +445,8 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 .gs-file.is-builtin { color: #e6e9ef; border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.05); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .gs-row .btn.is-small { height: 28px; padding: 0 6px; font-size: 12px; }
 .gs-row .icon-btn { min-width: 28px; height: 28px; }
+.gs-set { grid-template-columns: 58px minmax(0, 1fr); margin-bottom: 2px; }
+.gs-select { height: 30px; font-size: 12px; min-width: 0; width: 100%; }
 .gs-note { margin: 2px 0 0; font-size: 11px; color: var(--text-faint); }
 .icon-btn {
   min-width: 32px; height: 32px; padding: 0 6px;

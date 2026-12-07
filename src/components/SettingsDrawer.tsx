@@ -114,7 +114,7 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
               aria-label="Âm lượng hiệu ứng" onChange={(e) => updateFx({ volume: Number(e.target.value) })} />
             <button className="btn" data-sfx="off" disabled={!fx.enabled} onClick={() => sfx.engine()}>Nghe thử tiếng nổ máy</button>
           </div>
-          <div className="setting-desc" style={{ marginTop: 8 }}>Tiếng nổ máy khi bấm CHƠI</div>
+          <div className="setting-desc" style={{ marginTop: 8 }}>Tiếng nổ máy chung khi bấm CHƠI (cho xe không có tiếng riêng; R8, Porsche, BMW dùng tiếng riêng của xe)</div>
           <div className="setting-actions setting-fx" style={{ marginTop: 0 }}>
             <select className="select" style={{ flex: 1 }} aria-label="Tiếng nổ máy" value={fx.engineSound} disabled={!fx.enabled}
               onChange={(e) => pickSound(e.target.value as EngineSound)}>
