@@ -5,7 +5,7 @@ import { Car, defaultCarColor } from "./Car";
 import { ModelCar, type CarInfo } from "./ModelCar";
 import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
 import { GarageDoor, INTRO, introLights, introRoom } from "./Intro";
-import { sfx } from "../lib/sfx";
+import { carSound, sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture, BACK_H, BACK_W, loadBackdropTexture, loadCoverTexture } from "../library/covers";
@@ -357,7 +357,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     if (!intro) room.k = 1; // bỏ qua intro: bật đèn ngay
   }, [intro]);
   const introCar = entries[selected];
-  const introSound = introCar && introCar !== "add" && introCar.car ? cars[introCar.car]?.startSound : null;
+  const introSound = introCar && introCar !== "add" && introCar.car ? carSound(cars[introCar.car], "start") : null;
   const doorLights = useRef(0);
 
   useFrame((_, dt) => {
@@ -514,7 +514,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       return;
     }
     const e = entries[i];
-    if (i !== selected || !zoom) sfx.rev(e.car ? cars[e.car]?.revSound : null); // rồ ga khi zoom vào xe
+    if (i !== selected || !zoom) sfx.rev(e.car ? carSound(cars[e.car], "rev") : null); // rồ ga khi zoom vào xe
     if (!zoom) Object.assign(orbit.current, ZOOM_VIEW); // vào xem xe: góc 3/4 quen thuộc
     if (i !== selected) onSelect(i);
     setZoom(true);

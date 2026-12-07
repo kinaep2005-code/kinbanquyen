@@ -97,6 +97,7 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onC
           {accMenu && (
           <div className="menu acc-menu" role="menu" aria-label="Chọn tài khoản">
             <div className="menu-head">Bấm CHƠI sẽ tự đăng nhập</div>
+            <div className="acc-menu-list">
             {(riotAccounts ?? []).map((a) => (
               <button key={a.id} role="menuitemradio" aria-checked={a.id === item.account}
                 className={a.id === item.account ? "is-on" : ""} onClick={() => { setAccMenu(false); onPickAccount(a.id); }}>
@@ -108,6 +109,7 @@ export function InfoPanel({ item, position, onLaunch, onAdd, onScan, onEdit, onC
               <span className="menu-dot" aria-hidden />
               <span className="menu-main">Không tự đăng nhập</span>
             </button>
+            </div>
             <div className="menu-sep" />
             <button role="menuitem" onClick={() => { setAccMenu(false); onAccounts(); }}>Quản lý tài khoản…</button>
           </div>

@@ -88,6 +88,9 @@ const LIGHT_NAME = /light|lamp|\bled|drl|lens|xenon|bulb|blinker|indicator|schei
 const NOT_LIGHT = /bucket|interior|cabin|dash|mirror|window|brake_?disc|tire|wheel/i;
 const HEAD_NAME = /head_?light|headlamp|front_?light|front_?lamp|scheinwerfer|xenon|drl/i;
 const TAIL_NAME = /tail_?light|taillamp|rear_?light|rear_?lamp|brake_?light|stop_?light|outer_?red/i;
+/** phần bên trong cụm đèn (chóa, vỏ, bóng LED) — thường là một mảnh lớn có texture chi tiết */
+const INNER_NAME = /bucket|housing|reflector|projector/i;
+const cellKey = (iy: number, iz: number) => (iy + 4096) * 8192 + (iz + 4096);
 
 function pct(a: number[], p: number) {
   const s = [...a].sort((x, y) => x - y);
@@ -242,6 +245,58 @@ function texelKind(px: NonNullable<Pixels>, t: THREE.Texture, color: THREE.Color
   return 0;
 }
 
+const maskCache = new Map<string, THREE.Texture | null>();
+/**
+ * Mặt nạ phát sáng lấy từ texture bên trong cụm đèn: chỉ các chi tiết trắng tinh (bóng LED, dải DRL)
+ * sáng mạnh, chóa đèn xám sáng nhẹ, vỏ đen giữ tối. Đèn hậu: các chi tiết đỏ (dải LED đỏ) sáng.
+ */
+function glowMask(t: THREE.Texture, kind: "head" | "tail") {
+  const key = `${t.uuid}|${kind}`;
+  if (maskCache.has(key)) return maskCache.get(key)!;
+  const px = pixels(t);
+  let out: THREE.Texture | null = null;
+  if (px) {
+    const c = document.createElement("canvas");
+    c.width = px.w;
+    c.height = px.h;
+    const ctx = c.getContext("2d")!;
+    const img = ctx.createImageData(px.w, px.h);
+    const ss = (a: number, b: number, x: number) => {
+      const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return k * k * (3 - 2 * k);
+    };
+    for (let i = 0; i < px.data.length; i += 4) {
+      const r = px.data[i] / 255, g = px.data[i + 1] / 255, b = px.data[i + 2] / 255;
+      const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
+      const white = ss(0.86, 0.97, lo);
+      let v: number;
+      if (kind === "head") {
+        const chrome = ss(0.5, 0.8, lo) * (1 - ss(0.05, 0.25, hi - lo)); // xám trung tính
+        v = Math.max(white, chrome * 0.1);
+      } else {
+        const red = Math.min(1, Math.max(0, (r - Math.max(g, b)) * 1.8)) * ss(0.25, 0.6, r);
+        v = Math.max(red, white * 0.55);
+      }
+      const o = Math.round(v * 255);
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = o;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    out = new THREE.CanvasTexture(c);
+    out.flipY = t.flipY;
+    out.wrapS = t.wrapS;
+    out.wrapT = t.wrapT;
+    out.repeat.copy(t.repeat);
+    out.offset.copy(t.offset);
+    out.rotation = t.rotation;
+    out.center.copy(t.center);
+    out.channel = t.channel;
+    out.colorSpace = THREE.NoColorSpace;
+  }
+  maskCache.set(key, out);
+  return out;
+}
+
 /**
  * Tìm cụm đèn trên mẫu xe, theo thứ tự tin cậy:
  * 1. mảnh có tên rõ là đèn pha / đèn hậu (HEADLIGHT_LENS_LEFT, TailLight…);
@@ -255,7 +310,7 @@ function texelKind(px: NonNullable<Pixels>, t: THREE.Texture, color: THREE.Color
  * lớp này cộng thêm ánh sáng theo màu texture của đèn, nên chỗ bóng LED / mặt phản quang sáng rực còn
  * vỏ đèn tối vẫn tối. Không có gì đặt bên ngoài xe.
  */
-function addOverlay(tris: TriRef[], kind: "head" | "tail") {
+function addOverlay(tris: Omit<TriRef, "keys">[], kind: "head" | "tail", opt: { gain?: number; mask?: boolean } = {}) {
   const byMesh = new Map<THREE.Mesh, number[]>();
   for (const t of tris) {
     let a = byMesh.get(t.mesh);
@@ -265,11 +320,15 @@ function addOverlay(tris: TriRef[], kind: "head" | "tail") {
   for (const [mesh, index] of byMesh) {
     const src = mesh.geometry as THREE.BufferGeometry;
     const g = new THREE.BufferGeometry();
-    for (const name of ["position", "normal", "uv"]) if (src.attributes[name]) g.setAttribute(name, src.attributes[name]);
+    for (const name of ["position", "normal", "uv", "uv1"]) if (src.attributes[name]) g.setAttribute(name, src.attributes[name]);
     g.setIndex(index);
     const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[];
-    const map = mats.find((x) => x?.map)?.map ?? null;
-    const color = kind === "head" ? (map ? new THREE.Color(2.3, 2.4, 2.7) : new THREE.Color(0.9, 0.95, 1.05)) : map ? new THREE.Color(2.4, 0.18, 0.22) : new THREE.Color(0.9, 0.04, 0.07);
+    const srcMap = mats.find((x) => x?.map)?.map ?? null;
+    const map = opt.mask && srcMap ? glowMask(srcMap, kind) : srcMap;
+    const color = opt.mask
+      ? kind === "head" ? new THREE.Color(2.6, 2.75, 3.1) : new THREE.Color(3.2, 0.16, 0.2)
+      : kind === "head" ? (map ? new THREE.Color(2.3, 2.4, 2.7) : new THREE.Color(0.9, 0.95, 1.05)) : map ? new THREE.Color(2.4, 0.18, 0.22) : new THREE.Color(0.9, 0.04, 0.07);
+    color.multiplyScalar(opt.gain ?? 1);
     const mat = new THREE.MeshBasicMaterial({
       map,
       color,
@@ -301,6 +360,8 @@ function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
   const tiers = { named: mk(), loose: mk(), glow: mk() };
   const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
   const uv = new THREE.Vector2();
+  /** các mặt bên trong cụm đèn (chóa, bóng LED) có texture: dùng khi mảnh đèn tìm được chỉ là kính trơn */
+  const inner: (Omit<TriRef, "keys"> & { kind: "head" | "tail"; x: number; key: number })[] = [];
   model.updateMatrixWorld(true);
 
   model.traverse((o) => {
@@ -309,6 +370,20 @@ function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
     if (!m.isMesh || !geo?.attributes.position) return;
     const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[];
     const meshNames = `${m.name} ${m.parent?.name ?? ""}`;
+    if (INNER_NAME.test(meshNames) && mats.some((x) => x?.map)) {
+      const pos = geo.attributes.position;
+      const idx = geo.index;
+      const n = idx ? idx.count / 3 : pos.count / 3;
+      for (let t = 0; t < n; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        A.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld);
+        B.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld);
+        C.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
+        const cx = (A.x + B.x + C.x) / 3, cy = (A.y + B.y + C.y) / 3, cz = (A.z + B.z + C.z) / 3;
+        const kind = cx > front ? "head" : cx < -front ? "tail" : null;
+        if (kind) inner.push({ mesh: m, i: [i0, i1, i2], kind, x: cx, key: cellKey(Math.floor(cy / res), Math.floor(cz / res)) });
+      }
+    }
     if (NOT_LIGHT.test(meshNames)) return;
     const names = `${meshNames} ${mats.map((x) => x?.name ?? "").join(" ")}`;
     const isHead = HEAD_NAME.test(meshNames);
@@ -373,7 +448,19 @@ function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
       if (good[0] || good[1]) {
         const keys = new Set<number>();
         good.forEach((c) => c?.keys.forEach((k) => keys.add(k)));
-        addOverlay(view.refs.filter((t) => keys.has(t.keys[0]) || keys.has(t.keys[1]) || keys.has(t.keys[2])), kind);
+        const tris = view.refs.filter((t) => keys.has(t.keys[0]) || keys.has(t.keys[1]) || keys.has(t.keys[2]));
+        // mảnh tìm được chỉ là kính trơn (không texture): phủ sáng cả mặt kính sẽ thành một mảng trắng/đỏ
+        // phẳng lì. Khi đó cho các chi tiết bên trong đèn (bóng LED, dải DRL trên texture) phát sáng,
+        // kính chỉ ửng nhẹ.
+        const plain = !tris.some((t) => (Array.isArray(t.mesh.material) ? t.mesh.material : [t.mesh.material]).some((x) => (x as THREE.MeshStandardMaterial)?.map));
+        const depth = size.x * 0.09;
+        const xs = good.filter(Boolean).map((c) => c!.p.x);
+        const near = (x: number) => xs.some((cx) => Math.abs(x - cx) < depth);
+        const inside = plain ? inner.filter((t) => t.kind === kind && keys.has(t.key) && near(t.x)) : [];
+        if (inside.length >= 30) {
+          addOverlay(tris, kind, { gain: kind === "head" ? 0.18 : 0.14 });
+          addOverlay(inside, kind, { mask: true });
+        } else addOverlay(tris, kind);
         return good.map((c) => (c ? { p: c.p, size: Math.max(c.w, c.h) } : null));
       }
     }

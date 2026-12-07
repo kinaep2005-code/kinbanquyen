@@ -17,7 +17,7 @@ import { PrepRunner } from "./components/PrepRunner";
 import { RiotChoice } from "./components/RiotChoice";
 import { useMusic } from "./music/useMusic";
 import { useAccounts } from "./library/useAccounts";
-import { sfx, unlockAudio } from "./lib/sfx";
+import { carSound, sfx, unlockAudio } from "./lib/sfx";
 import { Showroom, type Entry } from "./showroom/Showroom";
 import { useLibrary, newId } from "./library/useLibrary";
 import { pickCarFor, useGarage } from "./library/useGarage";
@@ -189,7 +189,7 @@ export default function App() {
    */
   const runLaunch = useCallback(
     async (item: LibraryItem, riot?: { acc: RiotAccount; mode: "wait" | "now" }) => {
-      const ms = sfx.engine(item.car ? carsById[item.car]?.startSound : null) || 3200;
+      const ms = sfx.engine(item.car ? carSound(carsById[item.car], "start") : null) || 3200;
       window.clearTimeout(launchTimer.current);
       setSelectedId(item.id);
       setLaunch({ id: item.id, name: item.name, at: performance.now(), ms });
@@ -493,7 +493,7 @@ export default function App() {
         onDelete={deleteCar}
         onPickSound={pickCarSound}
         onClearSound={clearCarSound}
-        onTestSound={(c, kind) => (kind === "start" ? sfx.engine(c.startSound) : sfx.rev(c.revSound))} />
+        onTestSound={(c, kind) => (kind === "start" ? sfx.engine(carSound(c, "start")) : sfx.rev(carSound(c, "rev")))} />
       <ScanDialog open={scanOpen} existing={lib.items} onClose={() => setScanOpen(false)} onAdd={addScanned} />
       <ItemDialog open={dialog.open} editing={dialog.editing} cars={garage.cars} suggestedCar={suggestedCar}
         onScan={() => { setDialog({ open: false, editing: null }); setScanOpen(true); }}

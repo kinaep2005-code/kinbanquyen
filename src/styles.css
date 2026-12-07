@@ -442,6 +442,7 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 .gs-label { font-size: 13px; font-weight: 600; }
 .gs-file { justify-self: start; font-size: 11px; color: var(--text-faint); padding: 3px 8px; border-radius: 99px; border: 1px solid var(--line); white-space: nowrap; }
 .gs-file.is-own { color: var(--accent-hi); border-color: rgba(225,10,30,.45); background: rgba(225,10,30,.08); }
+.gs-file.is-builtin { color: #e6e9ef; border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.05); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .gs-row .btn.is-small { height: 28px; padding: 0 6px; font-size: 12px; }
 .gs-row .icon-btn { min-width: 28px; height: 28px; }
 .gs-note { margin: 2px 0 0; font-size: 11px; color: var(--text-faint); }
@@ -756,7 +757,19 @@ button.pill-warn:hover { background: rgba(255,174,26,.16); }
 .acc-pick-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #fff; text-transform: none; letter-spacing: .02em; }
 .acc-pick-caret { opacity: .7; transition: transform .3s var(--ease-out); }
 .acc-pick[aria-expanded="true"] .acc-pick-caret { transform: rotate(180deg); }
-.acc-menu { min-width: 250px; }
+.acc-menu { min-width: 250px; max-width: 320px; }
+/* nhiều tài khoản: danh sách cuộn bên trong, bảng không cao vút lên trên */
+.acc-menu-list {
+  display: flex; flex-direction: column;
+  max-height: min(268px, calc(100vh - 380px)); min-height: 96px;
+  overflow-y: auto; overscroll-behavior: contain;
+  margin-right: -4px; padding-right: 4px;
+  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent;
+}
+.acc-menu-list > * { flex-shrink: 0; }
+.acc-menu-list::-webkit-scrollbar { width: 6px; }
+.acc-menu-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 3px; }
+.acc-menu-list .menu-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-head { padding: 6px 12px 8px; font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-faint); }
 .menu button { display: flex; align-items: center; gap: 10px; }
 .menu-dot {

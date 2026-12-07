@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { GarageCar, LibraryItem } from "../library/types";
+import { builtinSound } from "../lib/sfx";
 
 type Props = {
   item: LibraryItem | null;
@@ -87,10 +88,13 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
               <div className="garage-sounds">
                 {(["start", "rev"] as const).map((kind) => {
                   const file = kind === "start" ? c.startSound : c.revSound;
+                  const builtin = !file && builtinSound(c);
                   return (
                     <div className="gs-row" key={kind}>
                       <span className="gs-label" title={kind === "start" ? "Phát khi bấm CHƠI" : "Phát khi bấm vào xe"}>{kind === "start" ? "Nổ máy" : "Rồ ga"}</span>
-                      <span className={`gs-file ${file ? "is-own" : ""}`} title={file}>{file ? "Tiếng riêng" : "Tiếng chung"}</span>
+                      <span className={`gs-file ${file ? "is-own" : builtin ? "is-builtin" : ""}`} title={file || (builtin ? `Tiếng ${builtin.label} thu thật, có sẵn trong app` : undefined)}>
+                        {file ? "Tiếng riêng" : builtin ? builtin.label : "Tiếng chung"}
+                      </span>
                       <button className="icon-btn" title="Nghe thử" aria-label="Nghe thử" onClick={() => onTestSound(c, kind)}>
                         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden><path d="M8 5l11 7-11 7z" fill="currentColor" /></svg>
                       </button>
@@ -99,7 +103,7 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
                     </div>
                   );
                 })}
-                <p className="gs-note">Nổ máy phát khi bấm CHƠI, rồ ga khi bấm vào xe. File mp3, m4a, wav, ogg…, phát tối đa 8 giây.</p>
+                <p className="gs-note">Nổ máy phát khi bấm CHƠI, rồ ga khi bấm vào xe. Audi R8, Porsche, BMW có sẵn tiếng thu thật; xe khác dùng tiếng chung hoặc chọn file riêng (mp3, m4a, wav, ogg…, tối đa 8 giây).</p>
               </div>
             )}
           </li>
