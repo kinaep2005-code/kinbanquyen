@@ -274,8 +274,11 @@ function glowMask(t: THREE.Texture, kind: "head" | "tail") {
         const chrome = ss(0.5, 0.8, lo) * (1 - ss(0.05, 0.25, hi - lo)); // xám trung tính
         v = Math.max(white, chrome * 0.1);
       } else {
-        const red = Math.min(1, Math.max(0, (r - Math.max(g, b)) * 1.8)) * ss(0.25, 0.6, r);
-        v = Math.max(red, white * 0.55);
+        // dải LED đỏ tươi sáng hẳn; lòng đèn đỏ sẫm chỉ ửng nhẹ; chi tiết trắng (ống LED) thành LED đỏ
+        const redness = Math.min(1, Math.max(0, (r - Math.max(g, b)) * 2.2));
+        const led = redness * ss(0.4, 0.7, r);
+        const deep = redness * ss(0.12, 0.3, r) * 0.14;
+        v = Math.max(led, deep, ss(0.84, 0.95, lo) * 0.85);
       }
       const o = Math.round(v * 255);
       img.data[i] = img.data[i + 1] = img.data[i + 2] = o;
@@ -325,16 +328,19 @@ function addOverlay(tris: Omit<TriRef, "keys">[], kind: "head" | "tail", opt: { 
     const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[];
     const srcMap = mats.find((x) => x?.map)?.map ?? null;
     const map = opt.mask && srcMap ? glowMask(srcMap, kind) : srcMap;
+    // đèn hậu: tô đỏ đè lên chi tiết (không cộng), để ống LED trắng thành LED đỏ thẫm thay vì hồng
+    const paint = opt.mask && kind === "tail";
     const color = opt.mask
-      ? kind === "head" ? new THREE.Color(2.6, 2.75, 3.1) : new THREE.Color(3.2, 0.16, 0.2)
+      ? kind === "head" ? new THREE.Color(2.6, 2.75, 3.1) : new THREE.Color(1.5, 0.05, 0.07)
       : kind === "head" ? (map ? new THREE.Color(2.3, 2.4, 2.7) : new THREE.Color(0.9, 0.95, 1.05)) : map ? new THREE.Color(2.4, 0.18, 0.22) : new THREE.Color(0.9, 0.04, 0.07);
     color.multiplyScalar(opt.gain ?? 1);
     const mat = new THREE.MeshBasicMaterial({
-      map,
+      map: paint ? null : map,
+      alphaMap: paint ? map : null,
       color,
       transparent: true,
       opacity: 0,
-      blending: THREE.AdditiveBlending,
+      blending: paint ? THREE.NormalBlending : THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
       polygonOffset: true,
@@ -451,14 +457,15 @@ function findLights(model: THREE.Object3D, size: THREE.Vector3): LightSpots {
         const tris = view.refs.filter((t) => keys.has(t.keys[0]) || keys.has(t.keys[1]) || keys.has(t.keys[2]));
         // mảnh tìm được chỉ là kính trơn (không texture): phủ sáng cả mặt kính sẽ thành một mảng trắng/đỏ
         // phẳng lì. Khi đó cho các chi tiết bên trong đèn (bóng LED, dải DRL trên texture) phát sáng,
-        // kính chỉ ửng nhẹ.
+        // kính đèn pha chỉ ửng nhẹ.
         const plain = !tris.some((t) => (Array.isArray(t.mesh.material) ? t.mesh.material : [t.mesh.material]).some((x) => (x as THREE.MeshStandardMaterial)?.map));
         const depth = size.x * 0.09;
         const xs = good.filter(Boolean).map((c) => c!.p.x);
         const near = (x: number) => xs.some((cx) => Math.abs(x - cx) < depth);
         const inside = plain ? inner.filter((t) => t.kind === kind && keys.has(t.key) && near(t.x)) : [];
         if (inside.length >= 30) {
-          addOverlay(tris, kind, { gain: kind === "head" ? 0.18 : 0.14 });
+          // đèn hậu: kính (thường là kính khói / đỏ sẫm) giữ nguyên, ửng đều cả mặt kính trông như một mảng đỏ bầm
+          if (kind === "head") addOverlay(tris, kind, { gain: 0.18 });
           addOverlay(inside, kind, { mask: true });
         } else addOverlay(tris, kind);
         return good.map((c) => (c ? { p: c.p, size: Math.max(c.w, c.h) } : null));
