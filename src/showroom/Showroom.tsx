@@ -13,7 +13,7 @@ import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture, loadBackdropTexture } from "../library/covers";
 import { applyDim, room as roomLight } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
-import { CarSpots, Ceiling, Floor, Glazing, LedScreen, Lounge, Planters, Plinth, Podium, SolidWalls, downlights, screenTexture } from "./garage/Interior";
+import { Ceiling, Floor, Glazing, LedScreen, Plinth, Podium, SolidWalls, TrackingSpots, downlights, screenTexture } from "./garage/Interior";
 import { Garden } from "./garage/Garden";
 
 export type Entry = LibraryItem | "add";
@@ -137,6 +137,8 @@ type SlotProps = {
   spot: Spot;
   selected: boolean;
   hovered: boolean;
+  /** dàn đèn trần đang rọi vào xe này (xe khác chìm trong tối) */
+  lit: boolean;
   priority: number;
   onHover: (on: boolean) => void;
   onPick: () => void;
@@ -147,12 +149,14 @@ type SlotProps = {
   onLoaded: () => void;
 };
 
-function Slot({ entry, car, spot, selected, hovered, priority, onHover, onPick, onActivate, launchAt, intro, onReady, onLoaded }: SlotProps) {
+function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onPick, onActivate, launchAt, intro, onReady, onLoaded }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const body = useRef<THREE.Group>(null!);
   const appear = useRef(0);
   const lights = useRef(0);
   const glow = useRef(0);
+  const shine = useRef({ k: lit ? 1 : DARK_ENV, mats: [] as THREE.MeshStandardMaterial[], frame: 0 });
+  const scene = useThree((s) => s.scene);
   const [carInfo, setCarInfo] = useState<CarInfo | null>(null);
   const isAdd = entry === "add";
   const addTex = useAddCard(isAdd);
@@ -187,6 +191,25 @@ function Slot({ entry, car, spot, selected, hovered, priority, onHover, onPick, 
     if (b && launchAt === null) {
       b.position.y = spot.y;
       b.rotation.x = b.rotation.z = 0;
+    }
+    // xe không được rọi thì gần như không còn ánh phản chiếu môi trường: chìm vào bóng tối
+    const sh = shine.current;
+    if (b && sh.frame-- <= 0) {
+      sh.frame = 30;
+      sh.mats = [];
+      b.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!m) return;
+        for (const x of Array.isArray(m) ? m : [m]) if ((x as THREE.MeshStandardMaterial).isMeshStandardMaterial) sh.mats.push(x as THREE.MeshStandardMaterial);
+      });
+    }
+    sh.k = THREE.MathUtils.damp(sh.k, lit ? 1 : DARK_ENV, 3.5, dt);
+    for (const m of sh.mats) {
+      if (m.envMap !== scene.environment) {
+        m.envMap = scene.environment;
+        m.needsUpdate = true;
+      }
+      m.envMapIntensity = sh.k * scene.environmentIntensity;
     }
     glow.current = THREE.MathUtils.damp(glow.current, launchAt !== null ? 0.8 + 0.2 * Math.sin(performance.now() / 90) : selected ? 1 : hovered ? 0.5 : 0, 6, dt);
   });
@@ -227,7 +250,7 @@ function Slot({ entry, car, spot, selected, hovered, priority, onHover, onPick, 
             <group ref={body} position-y={spot.y}>
               {car ? (
                 <ModelCar path={car.path} flip={!!car.flip} fallbackColor={color} priority={priority}
-                  onSize={(v) => { setCarInfo(v); onReady?.(); onLoaded(); }} />
+                  onSize={(v) => { setCarInfo(v); shine.current.frame = 3; onReady?.(); onLoaded(); }} />
               ) : (
                 <Car color={color} />
               )}
@@ -245,6 +268,7 @@ function Slot({ entry, car, spot, selected, hovered, priority, onHover, onPick, 
 
 /* ---------- cảnh ---------- */
 const ENV_NORMAL = 0.9;
+const DARK_ENV = 0.04;
 
 function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd }: Props) {
   const scene = useThree((s) => s.scene);
@@ -252,6 +276,10 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const [hover, setHover] = useState<number | null>(null);
+  // xe được dàn đèn trần rọi: xe đang bấm CHƠI, không thì xe đang trỏ chuột, không thì xe trỏ gần nhất / xe vừa chọn
+  const [sticky, setSticky] = useState(selected);
+  useEffect(() => setSticky(selected), [selected]);
+  useEffect(() => void (hover !== null && setSticky(hover)), [hover]);
 
   // ---- bố cục: xe Valorant ở bục giữa, các mục khác lần lượt hai bên ----
   // (phòng chỉ dựng lại khi số xe đổi, không phải mỗi lần sửa tên / bấm CHƠI)
@@ -270,6 +298,9 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const layoutKey = `${room.z1}|${entries.length}`;
   const sel = spotOf[selected];
   const launchIndex = launch ? entries.findIndex((e) => e !== "add" && e.id === launch.id) : -1;
+  const litIndex = launchIndex >= 0 ? launchIndex : hover ?? sticky;
+  useEffect(() => void (launchIndex >= 0 && setSticky(launchIndex)), [launchIndex]);
+  const litSpot = spotOf[litIndex] ?? spots[0];
 
   // ---- camera ----
   // dời khung hình sang trái một chút: xe đứng lệch phải, cân với bảng tên game ở góc trái dưới
@@ -600,7 +631,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
         <Lightformer form="rect" intensity={0.9} color="#7d8fc0" position={[0, 2, room.z1 + 3]} rotation-y={Math.PI} scale={[22, 3.6, 1]} />
         <Lightformer form="rect" intensity={0.8} color="#f0c08e" position={[room.x0 + 0.5, 2, midZ]} rotation-y={Math.PI / 2} scale={[room.z1 - room.z0, 3.6, 1]} />
       </Environment>
-      <hemisphereLight args={["#fffaf2", "#0a0a0c", 0.35]} />
+      <hemisphereLight args={["#fffaf2", "#0a0a0c", 0.06]} />
 
       <Floor room={room} />
       <Ceiling room={room} />
@@ -608,14 +639,12 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <Glazing room={room} />
       <LedScreen texture={screen} />
       <Podium shadowKey={shadowKey} />
-      <Lounge room={room} />
-      <Planters room={room} />
-      <CarSpots spots={spots} />
+      <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} />
       <Garden room={room} />
 
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} spot={spotOf[i]}
-          selected={i === selected} hovered={i === hover} priority={Math.abs(i - selected)}
+          selected={i === selected} hovered={i === hover} lit={i === litIndex} priority={Math.abs(i - selected)}
           onHover={(on) => hoverSlot(i, on)} onPick={() => pick(i)} onActivate={() => onActivate(i)}
           launchAt={i === launchIndex && launch ? launch.at : null} intro={i === selected ? introClock : null}
           onReady={i === selected ? markReady : undefined} onLoaded={bump} />

@@ -566,8 +566,8 @@ export type LightOverlay = { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; kin
 export type CarInfo = { size: THREE.Vector3; lights: LightSpots; glow: GlowMat[]; overlays: LightOverlay[] };
 
 /**
- * Bản sao của mẫu xe đã chuẩn hóa cho một bục trưng bày. Hình học dùng chung (nhẹ), riêng vật liệu
- * đèn thì mỗi xe một bản để bật đèn xe này không làm sáng xe khác dùng cùng mẫu.
+ * Bản sao của mẫu xe đã chuẩn hóa cho một bục trưng bày. Hình học và ảnh dùng chung (nhẹ), vật liệu
+ * thì mỗi xe một bản.
  */
 function instance(template: THREE.Object3D) {
   const o = template.clone(true);
@@ -583,12 +583,14 @@ function instance(template: THREE.Object3D) {
       overlays.push({ mesh: m, mat, kind: m.userData.lightOverlay });
       return;
     }
+    // mỗi xe một bộ vật liệu riêng (ảnh dùng chung): đèn của xe này, độ phản chiếu khi được rọi
+    // hay đang tối, đều không ảnh hưởng xe khác dùng cùng mẫu
     const swap = (mat: THREE.Material) => {
-      if (!mat?.userData.glowBase) return mat;
+      if (!mat) return mat;
       let c = copies.get(mat);
       if (!c) {
         copies.set(mat, (c = mat.clone()));
-        glow.push({ mat: c as THREE.MeshStandardMaterial, base: mat.userData.glowBase });
+        if (mat.userData.glowBase) glow.push({ mat: c as THREE.MeshStandardMaterial, base: mat.userData.glowBase });
       }
       return c;
     };

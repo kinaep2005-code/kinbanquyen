@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { ContactShadows, MeshReflectorMaterial, RoundedBox } from "@react-three/drei";
+import { ContactShadows, MeshReflectorMaterial } from "@react-three/drei";
 import * as THREE from "three";
-import { useDim, useLamp } from "./dim";
+import { room as dimState, useDim, useLamp } from "./dim";
 import { CEIL, DOOR_X, PLINTH_H, PLINTH_R, POD_H, POD_R, RED, SCREEN_R, SCREEN_Y0, SCREEN_Y1, type Room, type Spot } from "./layout";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { leafCards, leafTexture } from "./Garden";
 import { artTexture, brushedTexture, canvasTex, glassSheen, groutTexture, tileTexture, treadBump, treadTexture, walnutTexture } from "./textures";
 
 /** bầu trời đen: vật liệu chỉ nhận đèn thật, không ăn màu các tấm sáng ảo */
@@ -111,66 +109,90 @@ export function Ceiling({ room }: { room: Room }) {
   );
 }
 
-/* ---------- cụm đèn rọi trên trần, chiếu vào từng xe ---------- */
-function Cluster({ pos, aim, heads = 3 }: { pos: [number, number, number]; aim: THREE.Vector3; heads?: number }) {
+/* ---------- đèn rọi trên trần: tay đèn xoay ngang, thân đèn gật lên xuống, cả dàn cùng chiếu vào một xe ---------- */
+const DISC_EDGE = 4.75; // trong bán kính này đèn treo dưới đĩa trần
+const SPOT_TOTAL = 9; // tổng độ rọi dồn lên xe đang được chiếu
+
+type Fixture = { pos: THREE.Vector3 };
+
+/** vị trí đèn: 4 cái dưới đĩa trần quanh bục giữa, mỗi hàng xe hai bên thêm 2 cái (tối đa 12) */
+function fixturesOf(spots: Spot[]): Fixture[] {
+  const out: Fixture[] = [];
+  const at = (x: number, z: number) => out.push({ pos: new THREE.Vector3(x, Math.hypot(x, z) < DISC_EDGE ? CEIL - 0.36 : CEIL, z) });
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+    at(Math.sin(a) * 3, Math.cos(a) * 3);
+  }
+  const rows = [...new Set(spots.filter((s) => !s.main).map((s) => s.z))];
+  for (const z of rows) {
+    if (out.length >= 12) break;
+    at(-3.6, z);
+    at(3.6, z);
+  }
+  return out;
+}
+
+/** đèn gần xe sáng nhiều, đèn xa chỉ hắt nhẹ (đỡ chiếu vạt qua xe khác trên đường đi) */
+const weightOf = (f: Fixture, aim: THREE.Vector3) => 1 / (1 + (Math.hypot(f.pos.x - aim.x, f.pos.z - aim.z) / 6.5) ** 4);
+
+function TrackLight({ f, aim, all, full }: { f: Fixture; aim: THREE.Vector3; all: Fixture[]; full: boolean }) {
+  const yoke = useRef<THREE.Group>(null!);
+  const can = useRef<THREE.Group>(null!);
+  const light = useRef<THREE.SpotLight>(null!);
   const lens = useLamp([9, 8.6, 7.8]);
-  const yaw = Math.atan2(aim.x - pos[0], aim.z - pos[2]);
-  const w = heads * 0.24 + 0.06;
+  const d = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    d.subVectors(aim, f.pos);
+    const hor = Math.hypot(d.x, d.z);
+    yoke.current.rotation.y = Math.atan2(d.x, d.z);
+    can.current.rotation.x = -Math.atan2(hor, -d.y);
+    const L = light.current;
+    // đích của đèn không nằm trong cảnh nên toạ độ của nó chính là toạ độ thế giới
+    L.target.position.copy(aim);
+    L.target.updateMatrixWorld();
+    L.angle = THREE.MathUtils.clamp(Math.atan(2.9 / d.length()), 0.1, 0.55);
+    let sum = 0;
+    for (const o of all) sum += weightOf(o, aim);
+    L.intensity = ((SPOT_TOTAL * weightOf(f, aim)) / sum) * (full ? 1 : dimState.k);
+  });
   return (
-    <group position={pos} rotation-y={yaw}>
-      <mesh position-y={0.002}><boxGeometry args={[w + 0.04, 0.02, 0.32]} /><meshStandardMaterial color="#0c0c0e" roughness={0.5} /></mesh>
-      {Array.from({ length: heads }, (_, i) => (
-        <group key={i} position={[-w / 2 + 0.15 + i * 0.24, -0.01, 0]} rotation-x={-0.35}>
-          <mesh><cylinderGeometry args={[0.085, 0.085, 0.06, 28]} /><meshStandardMaterial color="#141416" metalness={0.6} roughness={0.35} /></mesh>
-          <mesh position-y={-0.031} rotation-x={Math.PI / 2} material={lens}><circleGeometry args={[0.05, 24]} /></mesh>
+    <group position={f.pos}>
+      {/* đế gắn trần + tay đèn chữ U */}
+      <mesh position-y={-0.012}><cylinderGeometry args={[0.07, 0.07, 0.024, 24]} /><meshStandardMaterial color="#0c0c0e" roughness={0.5} /></mesh>
+      <group ref={yoke}>
+        <mesh position-y={-0.05}><cylinderGeometry args={[0.018, 0.018, 0.06, 12]} /><meshStandardMaterial color="#141416" metalness={0.6} roughness={0.4} /></mesh>
+        <mesh position-y={-0.085}><boxGeometry args={[0.24, 0.016, 0.04]} /><meshStandardMaterial color="#141416" metalness={0.6} roughness={0.4} /></mesh>
+        {[-1, 1].map((s) => (
+          <mesh key={s} position={[s * 0.112, -0.16, 0]}><boxGeometry args={[0.016, 0.15, 0.04]} /><meshStandardMaterial color="#141416" metalness={0.6} roughness={0.4} /></mesh>
+        ))}
+        <group ref={can} position-y={-0.2}>
+          <mesh rotation-x={Math.PI}><cylinderGeometry args={[0.09, 0.075, 0.24, 28]} /><meshStandardMaterial color="#121214" metalness={0.65} roughness={0.32} /></mesh>
+          <mesh position-y={0.13}><cylinderGeometry args={[0.06, 0.075, 0.03, 24]} /><meshStandardMaterial color="#0c0c0e" roughness={0.6} /></mesh>
+          <mesh position-y={-0.121} rotation-x={Math.PI / 2} material={lens}><circleGeometry args={[0.068, 28]} /></mesh>
         </group>
-      ))}
+      </group>
+      <spotLight ref={light} position-y={-0.32} penumbra={0.6} decay={0} distance={0} color="#fff6ea" />
     </group>
   );
 }
 
-function Rig({ pos, aim, power }: { pos: [number, number, number]; aim: THREE.Vector3; power: number }) {
-  const light = useRef<THREE.SpotLight>(null!);
-  useEffect(() => {
-    light.current.target.position.copy(aim);
-    light.current.target.updateMatrixWorld();
-  }, [aim]);
-  useDim((k) => void (light.current.intensity = power * k), [power]);
+/**
+ * Dàn đèn trần bám theo xe: `target` là xe cần chiếu, điểm rọi trượt mượt từ xe này sang xe kia.
+ * `full`: lúc bấm CHƠI phòng tối bớt nhưng dàn đèn vẫn rọi đủ sáng vào xe đang khởi động.
+ */
+export function TrackingSpots({ spots, target, full = false }: { spots: Spot[]; target: Spot; full?: boolean }) {
+  const fixtures = useMemo(() => fixturesOf(spots), [spots]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const aim = useMemo(() => new THREE.Vector3(target.x, 0.55, target.z), []);
+  useFrame((_, dt) => {
+    const s = target;
+    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 4.5);
+    aim.x += (s.x - aim.x) * k;
+    aim.z += (s.z - aim.z) * k;
+  });
   return (
     <>
-      <Cluster pos={pos} aim={aim} />
-      <spotLight ref={light} position={pos} angle={0.42} penumbra={0.75} intensity={power} distance={14} decay={1.5} color="#fff6ea" />
-    </>
-  );
-}
-
-/** 4 cụm quanh bục giữa; các xe khác 2 cụm mỗi xe (nhiều xe thì 1 cụm để card đồ họa đỡ nặng). */
-export function CarSpots({ spots }: { spots: Spot[] }) {
-  const rigs = useMemo(() => {
-    const out: { pos: [number, number, number]; aim: THREE.Vector3; power: number }[] = [];
-    const others = spots.length - 1;
-    spots.forEach((s, i) => {
-      const aim = new THREE.Vector3(s.x, 0.6, s.z);
-      if (s.main) {
-        for (let k = 0; k < 4; k++) {
-          const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
-          out.push({ pos: [s.x + Math.sin(a) * 2.6, CEIL - 0.37, s.z + Math.cos(a) * 2.6], aim, power: 34 });
-        }
-        return;
-      }
-      if (i > 12) return;
-      const dir = new THREE.Vector3(-s.x, 0, 2).normalize();
-      const sides = others > 6 ? [0] : [-1, 1];
-      for (const sd of sides) {
-        const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(sd * 1.5);
-        out.push({ pos: [s.x + dir.x * 2.1 + side.x, CEIL - 0.01, s.z + dir.z * 2.1 + side.z], aim, power: sides.length === 1 ? 62 : 40 });
-      }
-    });
-    return out;
-  }, [spots]);
-  return (
-    <>
-      {rigs.map((r, i) => <Rig key={i} {...r} />)}
+      {fixtures.map((f, i) => <TrackLight key={i} f={f} aim={aim} all={fixtures} full={full} />)}
     </>
   );
 }
@@ -464,65 +486,5 @@ export function Plinth({ glow }: { glow: React.RefObject<number> }) {
       <mesh position-y={0.006} rotation-x={-Math.PI / 2} material={ring}><ringGeometry args={[PLINTH_R + 0.04, PLINTH_R + 0.08, 128]} /></mesh>
       <mesh position-y={PLINTH_H + 0.002} rotation-x={-Math.PI / 2} material={accent}><ringGeometry args={[PLINTH_R - 0.12, PLINTH_R - 0.1, 128]} /></mesh>
     </group>
-  );
-}
-
-/* ---------- góc tiếp khách: sofa da, bàn đá, đèn cây, thảm ---------- */
-export function Lounge({ room }: { room: Room }) {
-  const leather = <meshStandardMaterial color="#6b3d22" roughness={0.5} metalness={0} />;
-  const shade = useLamp([2.2, 1.6, 1.0]);
-  const lamp = useRef<THREE.PointLight>(null!);
-  useDim((k) => void (lamp.current.intensity = 2.6 * k));
-  return (
-    <group position={[room.x0 + 3.6, 0, room.z1 - 3.4]} rotation-y={2.45}>
-      <mesh position-y={0.006} rotation-x={-Math.PI / 2}><planeGeometry args={[4.6, 3.4]} /><meshStandardMaterial color="#2c2a28" roughness={0.95} /></mesh>
-      <group position={[0, 0, -0.9]}>
-        <RoundedBox args={[2.6, 0.42, 0.95]} radius={0.06} position-y={0.21}>{leather}</RoundedBox>
-        <RoundedBox args={[2.6, 0.5, 0.22]} radius={0.06} position={[0, 0.62, -0.37]}>{leather}</RoundedBox>
-        {[-1.36, 1.36].map((x) => <RoundedBox key={x} args={[0.16, 0.58, 0.95]} radius={0.05} position={[x, 0.29, 0]}>{leather}</RoundedBox>)}
-      </group>
-      <group position={[0, 0, 0.55]}>
-        <mesh position-y={0.36}><cylinderGeometry args={[0.55, 0.55, 0.04, 64]} /><meshStandardMaterial color="#e8e6e1" roughness={0.18} /></mesh>
-        <mesh position-y={0.17}><cylinderGeometry args={[0.07, 0.18, 0.34, 32]} /><meshStandardMaterial color="#b08d57" metalness={1} roughness={0.28} /></mesh>
-      </group>
-      {/* đèn cây cạnh sofa */}
-      <group position={[1.75, 0, -0.95]}>
-        <mesh position-y={0.015}><cylinderGeometry args={[0.18, 0.18, 0.03, 32]} /><meshStandardMaterial color="#1a1a1a" metalness={0.6} roughness={0.4} /></mesh>
-        <mesh position-y={0.8}><cylinderGeometry args={[0.012, 0.012, 1.6, 12]} /><meshStandardMaterial color="#b08d57" metalness={1} roughness={0.3} /></mesh>
-        <mesh position-y={1.62} material={shade}><cylinderGeometry args={[0.2, 0.26, 0.3, 32, 1, true]} /></mesh>
-        <pointLight ref={lamp} position-y={1.5} intensity={2.6} distance={4.5} color="#ffcf9a" />
-      </group>
-    </group>
-  );
-}
-
-/* ---------- chậu cây trong nhà ở các góc phòng (lá thật nhận đèn rọi) ---------- */
-function Planter({ pos, seed }: { pos: [number, number]; seed: number }) {
-  const geo = useMemo(() => {
-    const parts = [
-      ...leafCards(new THREE.Vector3(0, 2.05, 0), [0.62, 0.55, 0.62], 90, 0.42, seed),
-      ...leafCards(new THREE.Vector3(0.18, 1.55, -0.1), [0.42, 0.35, 0.42], 40, 0.36, seed + 9),
-    ];
-    return mergeGeometries(parts);
-  }, [seed]);
-  useEffect(() => () => geo.dispose(), [geo]);
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ map: leafTexture(), color: "#4f7a3c", alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.7 }), []);
-  return (
-    <group position={[pos[0], 0, pos[1]]}>
-      <mesh position-y={0.4}><cylinderGeometry args={[0.42, 0.34, 0.8, 40]} /><meshStandardMaterial color="#8d8a84" roughness={0.85} /></mesh>
-      <mesh position-y={0.79}><cylinderGeometry args={[0.39, 0.39, 0.02, 40]} /><meshStandardMaterial color="#2a1f17" roughness={1} /></mesh>
-      <mesh position-y={1.3}><cylinderGeometry args={[0.028, 0.045, 1.1, 10]} /><meshStandardMaterial color="#5a4632" roughness={0.9} /></mesh>
-      <mesh geometry={geo} material={mat} />
-    </group>
-  );
-}
-
-export function Planters({ room }: { room: Room }) {
-  return (
-    <>
-      <Planter pos={[room.x1 - 1.0, room.z0 + 1.0]} seed={1} />
-      <Planter pos={[room.x0 + 1.0, room.z0 + 1.0]} seed={2} />
-      <Planter pos={[room.x1 - 1.0, room.z1 - 1.0]} seed={3} />
-    </>
   );
 }

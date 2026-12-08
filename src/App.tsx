@@ -121,7 +121,9 @@ export default function App() {
     lib.items.forEach((it) => it.car && (u[it.car] = (u[it.car] ?? 0) + 1));
     return u;
   }, [lib.items]);
-  const selIndex = Math.max(0, entries.findIndex((e) => (e === "add" ? "add" : e.id) === selectedId));
+  // chưa chọn gì (mới mở app) thì chọn Valorant: xe đứng bục giữa, camera và dàn đèn trần hướng vào đó trước
+  const found = entries.findIndex((e) => (e === "add" ? "add" : e.id) === selectedId);
+  const selIndex = found >= 0 ? found : Math.max(0, entries.findIndex((e) => e !== "add" && /valorant/i.test(e.name)));
   const selEntry = entries[selIndex];
   const selItem = selEntry && selEntry !== "add" ? selEntry : null;
 
