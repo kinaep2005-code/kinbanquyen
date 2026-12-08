@@ -469,7 +469,7 @@ export default function App() {
         <div className="hint" key={query && filtered.length === 0 ? "nf" : "hint"}>
           {query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
-            : "Kéo xe: xoay xe · kéo chỗ trống / chuột phải: xoay camera · lăn chuột: gần xa · Esc: thu lại · nháy đúp / Enter: mở"}
+            : "Kéo chuột: xoay camera · chuột phải: dời · lăn chuột: gần xa · W A S D: đi quanh phòng · bấm xe: tới xe đó · Esc: toàn cảnh · nháy đúp / Enter: mở"}
         </div>
 
         <MiniPlayer music={music} onOpen={() => setPanel(panel === "music" ? null : "music")} />
