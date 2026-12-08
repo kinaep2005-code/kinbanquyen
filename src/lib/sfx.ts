@@ -20,7 +20,7 @@ const M4_REV = "/sounds/m4-ro-ga.mp3"; // bấm vào xe (zoom)
  * BMW đứng trước vì tên "BMW M4 GT3" cũng có chữ GT3.
  */
 export const BUILTIN: { id: string; test: RegExp; label: string; start: string; rev: string }[] = [
-  { id: "bmw", test: /bmw|m[2-8]/i, label: "BMW", start: "/sounds/bmw-no-may.mp3", rev: M4_REV },
+  { id: "bmw", test: /bmw|m[2-8]/i, label: "BMW", start: "/sounds/bmw-no-may.mp3", rev: "/sounds/bmw-ro-ga.mp3" },
   { id: "r8", test: /audi|r8/i, label: "Audi R8", start: "/sounds/r8-no-may.mp3", rev: "/sounds/r8-ro-ga.mp3" },
   { id: "911", test: /porsche|911|gt3|718|cayman|boxster/i, label: "Porsche 911", start: "/sounds/911-no-may.mp3", rev: "/sounds/911-ro-ga.mp3" },
 ];

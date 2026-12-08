@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "cockpit"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "keyring",
  "serde",
