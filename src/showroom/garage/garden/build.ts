@@ -1,0 +1,739 @@
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { DOOR_X, type Room } from "../layout";
+import { Baker, HOME, Occluders, POOL, FIRE, WARM, V, at, box, fbm, rbox, rng, shiftUV, slabGeo, slicer, worldUV, type Up } from "./core";
+import { BIN_NAMES, makeBins, type BinName, type Kit } from "./kit";
+import { agave, boxBall, eucalyptus, fanPalm, grassClump, olive, shrub } from "./plants";
+import { cushion, dining, fireTable, lantern, ledgeLounger, pillow, rug, sofa, stool, teakLounger } from "./furniture";
+import type { PoolSpec } from "./water";
+
+/*
+ * Một góc biệt thự trên sườn đồi lúc chạng vạng, nhìn qua vách kính của gara:
+ *  - sân hiên lát từng phiến đá vôi 1.2 × 0.6 m có vát cạnh và mạch ron, hồ bơi chính hình chữ L;
+ *  - các tầng nước bậc thang ốp từng tấm đá đen gân sóng: hồ trên tràn thành màn nước xuống hồ chính,
+ *    hố ngồi trũng giữa mặt nước có bàn lửa, bể sục sủi bọt, dãy vòi phun vồng xuống hồ,
+ *    hồ cạn tầng hai có ghế nằm đúc đặt trong nước;
+ *  - bậc đá mũi bậc có LED, lan can kính chân inox, tường chắn bê tông đổ khuôn ván có lỗ ty;
+ *  - đồi cây bụi, bạch đàn thân trắng, cau dầu; cánh nhà kính sáng đèn bên kia hồ.
+ */
+
+export type GardenData = {
+  geos: Record<BinName, THREE.BufferGeometry>;
+  glass: THREE.BufferGeometry;
+  water: { spec: PoolSpec; geo: THREE.BufferGeometry }[];
+  sheets: THREE.BufferGeometry;
+  jets: THREE.BufferGeometry;
+  flames: THREE.BufferGeometry;
+  particles: THREE.BufferGeometry;
+  probe: THREE.Vector3;
+  bmin: THREE.Vector3;
+  bmax: THREE.Vector3;
+  center: THREE.Vector3;
+};
+
+const LIME = "#d3cdc0";
+const CONC = "#d0cbc2";
+
+export async function buildGarden(room: Room): Promise<GardenData> {
+  const yieldFn = slicer(12);
+  const X = room.x1, XL = room.x0, Z0 = room.z0, Z1 = room.z1;
+  HOME.set((XL + X) / 2, 0, (Z0 + Z1) / 2);
+  const PX0 = X + 3.2; // mép hồ chính phía nhà
+  const PX1 = X + 8.2; // mặt đá đen tầng 1
+  const TX2 = X + 13; // mặt đá đen tầng 2
+  const WX = X + 19.5; // tường chắn bê tông
+  const T1 = 0.85, T2 = 2.0;
+  const ZA = Z0 - 12, ZB = Z1 + 19;
+  const FZ0 = Z1 + 3.2, FZ1 = Z1 + 8.2, FX0 = XL + 2;
+  const Zm = (Z0 + Z1) / 2;
+  const zs = Zm - 8;
+  const STEPS = 25, RISE = 0.17, RUN = 0.31;
+  const zEnd = zs + STEPS * RUN;
+  const FW = 3.5;
+  const wallTop = (z: number) => Math.max(3.2, Math.min(3.2 + (z - zs) * 0.55, 9.5, FW + (ZB - z) * 0.55));
+  const WZ0 = FZ1 + 2.8, WZ1 = ZB - 0.4, WX0 = XL - 6, WX1 = X - 4.5;
+  const WY = -0.12; // mặt nước hồ chính
+
+  const k: Kit = { B: makeBins(), ups: [], occ: new Occluders(), glass: [], r: rng(91) };
+  const { B, occ } = k;
+  const r = k.r;
+  const ups: Up[] = k.ups;
+  const up = (x: number, y: number, z: number, kk: number, c = WARM, rad = 9, dir?: THREE.Vector3, cone?: number) =>
+    ups.push({ p: V(x, y, z), k: kk, c, r: rad, dir: dir?.clone().normalize(), cone });
+  const glow = (g: THREE.BufferGeometry, rgb: [number, number, number]) => B.glow.add(g, new THREE.Color(...rgb), { flat: true });
+  const LED: [number, number, number] = [3.2, 2.3, 1.4];
+  const solid = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => occ.add(x0, y0, z0, x1, y1, z1);
+
+  /* ================= ánh sáng ================= */
+  for (let z = Z0 + 1; z < Z1; z += 2.5) up(X + 0.3, 1.6, z, 1.25, WARM, 9, V(1, -0.35, 0), -0.1); // ánh đèn gara hắt ra qua kính
+  for (let x = XL + 1; x < X; x += 2.5) up(x, 1.6, Z1 + 0.3, 1.25, WARM, 9, V(0, -0.35, 1), -0.1);
+  const lampsR: THREE.Vector3[] = [], lampsF: THREE.Vector3[] = [];
+  for (let i = 0; i < 8; i++) {
+    const z = Z0 - 6 + i * ((FZ0 - 1 - (Z0 - 6)) / 7);
+    lampsR.push(V(PX0, -0.55, z));
+    up(PX0 + 0.5, -0.1, z, 0.75, POOL, 4.5);
+    up(PX1 - 0.4, -0.1, z, 1.1, POOL, 4.5);
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = FX0 + 2 + i * ((PX0 - 1 - FX0 - 2) / 5);
+    lampsF.push(V(x, -0.55, FZ0));
+    up(x, -0.1, FZ0 + 0.5, 0.75, POOL, 4.5);
+  }
+  const U = { x0: PX1, x1: TX2, z0: Zm - 7, z1: Zm + 1.4, y: T1 + 0.012 }; // hồ trên tầng 1
+  const S = { x0: PX1, x1: TX2 - 0.4, z0: Zm + 1.8, z1: Zm + 5.4, y: T1 + 0.012 }; // bể sục
+  const SS = { x0: TX2, x1: X + 16.5, z0: Zm - 6.6, z1: Zm - 3.4, y: T2 + 0.012 }; // hồ cạn tầng 2
+  const L = { x0: PX1 + 0.7, x1: TX2 - 0.7, z0: Zm - 2.8, z1: Zm + 0.8 }; // hố ngồi trũng
+  const LC = V((L.x0 + L.x1) / 2, 0.38, (L.z0 + L.z1) / 2);
+  for (const z of [U.z0 + 1.5, U.z1 - 1.2]) up(TX2 - 0.4, U.y - 0.1, z, 0.9, POOL, 3.5);
+  up(S.x1 - 0.4, S.y - 0.1, (S.z0 + S.z1) / 2, 1.1, POOL, 3.5);
+  up(LC.x - 0.2, 0.8, LC.z, 2.4, FIRE, 5.5);
+  for (let i = 1; i < STEPS; i += 2) up(X + 18.75, T2 + RISE * i + 0.02, zs + i * RUN - 0.06, 0.3, WARM, 2.2);
+  const sconcesR: number[] = [];
+  for (let z = ZA + 2; z < ZB - 1; z += 4.5) if (z < zs - 0.5 || z > zEnd + 2) sconcesR.push(z);
+  for (const z of sconcesR) {
+    up(WX - 0.25, T2 + 1.6, z, 1.5, WARM, 4.5, V(-0.25, -1, 0), 0.25);
+    up(WX - 0.25, T2 + 1.9, z, 0.35, WARM, 3, V(-0.2, 1, 0), 0.3);
+  }
+  const sconcesF: number[] = [];
+  for (let x = WX1 + 1.5; x < PX1; x += 4.5) sconcesF.push(x);
+  for (const x of sconcesF) {
+    up(x, 1.6, ZB - 0.25, 1.5, WARM, 4.5, V(0, -1, -0.25), 0.25);
+    up(x, 1.9, ZB - 0.25, 0.35, WARM, 3, V(0, 1, -0.2), 0.3);
+  }
+  for (let x = WX0 + 1.5; x < WX1 - 1.6; x += 2.4) {
+    up(x, 3.0, WZ0 + 1.6, 1.3, WARM, 7, V(0, -1, 0), -0.2);
+    up(x, 6.3, WZ0 + 2.6, 1.0, WARM, 7, V(0, -1, 0), -0.2);
+  }
+
+  /* ================= địa hình ================= */
+  const rough = (x: number, z: number, d: number) => (fbm(x * 0.07, z * 0.07) - 0.5) * 5 * THREE.MathUtils.smoothstep(d, 0, 8);
+  const Hh = (x: number, z: number) => {
+    let h = -Infinity;
+    if (x >= WX + 0.39) h = Math.max(h, wallTop(Math.min(Math.max(z, ZA), ZB)) - 0.3 + (x - WX - 0.4) * 0.5 + rough(x, z, x - WX - 0.4));
+    if (z >= ZB + 0.39) h = Math.max(h, FW - 0.3 + (z - ZB - 0.4) * 0.45 + rough(x, z, z - ZB - 0.4));
+    if (z <= ZA + 0.01) h = Math.max(h, 2.2 + (ZA - z) * 0.45 + rough(x, z, ZA - z));
+    if (x <= XL - 7.99) h = Math.max(h, 0.6 + (XL - 8 - x) * 0.5 + rough(x, z, XL - 8 - x));
+    return h === -Infinity ? 0 : h;
+  };
+  const patches: [number, number, number, number][] = [
+    [WX + 0.4, WX + 75, ZA - 45, ZB + 75],
+    [XL - 35, WX + 0.4, ZB + 0.4, ZB + 75],
+    [X - 6, WX + 0.4, ZA - 45, ZA],
+    [XL - 35, XL - 8, Z1 - 2, ZB + 0.4],
+  ];
+  for (const [x0, x1, z0, z1] of patches) {
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.ceil((x1 - x0) / 1.2), Math.ceil((z1 - z0) / 1.2));
+    g.rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    const p = g.getAttribute("position");
+    for (let i = 0; i < p.count; i++) p.setY(i, Hh(p.getX(i), p.getZ(i)));
+    g.computeVertexNormals();
+    worldUV(g);
+    B.terrain.add(g, "#a3a885", {
+      ray: false, dirK: 0.5,
+      tint: (q, c) => {
+        const dry = THREE.MathUtils.smoothstep(fbm(q.x * 0.05 + 9, q.z * 0.05), 0.45, 0.75);
+        c.lerp(new THREE.Color("#ae9f80"), dry * 0.6);
+      },
+    });
+  }
+
+  /* ================= đá lát ================= */
+  /** lát từng phiến đá (mạch so le), dưới là lớp vữa ron sẫm */
+  const pave = (x0: number, x1: number, z0: number, z1: number, y = 0, o: { L?: number; W?: number; skip?: (x: number, z: number) => boolean; alongZ?: boolean } = {}) => {
+    const SL = o.L ?? 1.2, SW = o.W ?? 0.6, J = 0.006;
+    B.dark.add(box(x0, y - 0.3, z0, x1, y - 0.01, z1, 3), "#4a4640", { ray: false });
+    const [a0, a1, b0, b1] = o.alongZ ? [z0, z1, x0, x1] : [x0, x1, z0, z1];
+    let row = 0;
+    for (let b = b0; b < b1 - 0.02; b += SW, row++) {
+      const bb = Math.min(b + SW, b1);
+      for (let a = a0 - ((row * 0.37) % 1) * SL; a < a1 - 0.02; a += SL) {
+        const s0 = Math.max(a, a0), s1 = Math.min(a + SL, a1);
+        if (s1 - s0 < 0.08) continue;
+        const ca = (s0 + s1) / 2, cb = (b + bb) / 2;
+        const [cx, cz] = o.alongZ ? [cb, ca] : [ca, cb];
+        if (o.skip?.(cx, cz)) continue;
+        const [w, d] = o.alongZ ? [bb - b - J, s1 - s0 - J] : [s1 - s0 - J, bb - b - J];
+        const g = slabGeo(w, d, 0.03, 0.006);
+        g.rotateX((r() - 0.5) * 0.004).rotateZ((r() - 0.5) * 0.004);
+        g.translate(cx, y + (r() - 0.5) * 0.003, cz);
+        shiftUV(worldUV(g), r);
+        B.limestone.add(g, LIME, { vary: 0.07, seed: Math.floor(r() * 1e6) });
+      }
+    }
+  };
+
+  /** viền đá granite từng khối, cạnh bo, đặt dọc một đoạn */
+  const cope = (x0: number, z0: number, x1: number, z1: number, yTop: number, th = 0.16) => {
+    const alongX = x1 - x0 >= z1 - z0;
+    const len = alongX ? x1 - x0 : z1 - z0, wid = alongX ? z1 - z0 : x1 - x0;
+    const n = Math.max(1, Math.round(len / 0.8));
+    const bl = len / n;
+    for (let i = 0; i < n; i++) {
+      const c = (alongX ? x0 : z0) + bl * (i + 0.5);
+      const g = alongX ? slabGeo(bl - 0.005, wid, th, 0.014, 1) : slabGeo(wid, bl - 0.005, th, 0.014, 1);
+      g.translate(alongX ? c : (x0 + x1) / 2, yTop, alongX ? (z0 + z1) / 2 : c);
+      shiftUV(worldUV(g), r);
+      B.granite.add(g, "#ffffff", { vary: 0.06, seed: Math.floor(r() * 1e6) });
+    }
+  };
+
+  /**
+   * ốp tấm lên mặt đứng: face "x" (mặt phẳng x = c, hướng ra dir) hoặc "z"; a0..a1 theo trục còn lại,
+   * y0..y1 theo chiều cao. Mỗi tấm một khối vát cạnh, mạch so le, sau tấm là nền tối để thấy mạch.
+   */
+  const clad = (face: "x" | "z", c: number, dir: 1 | -1, a0: number, a1: number, y0: number, y1: number, o: { bin: BinName; color: string; PW: number; PH: number; th: number; bev: number; bond?: boolean; panelUV?: boolean; vary?: number; top?: (a: number) => number }) => {
+    const J = 0.007;
+    let row = 0;
+    const back = face === "x" ? box(Math.min(c - dir * 0.02, c - dir * 0.3), y0, a0, Math.max(c - dir * 0.02, c - dir * 0.3), Math.max(y1, o.top ? o.top(a0) : y1), a1, 2)
+      : box(a0, y0, Math.min(c - dir * 0.02, c - dir * 0.3), a1, y1, Math.max(c - dir * 0.02, c - dir * 0.3), 2);
+    if (!o.top) B.dark.add(back, "#151517", { ray: false });
+    for (let y = y0; y < y1 - 0.02; y += o.PH, row++) {
+      const off = o.bond === false ? 0 : (row % 2) * o.PW * 0.5;
+      for (let a = a0 - off; a < a1 - 0.02; a += o.PW) {
+        const s0 = Math.max(a, a0), s1 = Math.min(a + o.PW, a1);
+        const yTop = Math.min(y + o.PH, o.top ? o.top((s0 + s1) / 2) : y1);
+        if (s1 - s0 < 0.06 || yTop - y < 0.04) continue;
+        const w = s1 - s0 - J, h = yTop - y - J;
+        const ca = (s0 + s1) / 2, cy = (y + yTop) / 2;
+        let g: THREE.BufferGeometry;
+        if (face === "x") {
+          g = slabGeo(h, w, o.th, o.bev).rotateZ(dir < 0 ? Math.PI / 2 : -Math.PI / 2).translate(c, cy, ca);
+        } else {
+          g = slabGeo(w, h, o.th, o.bev).rotateX(dir > 0 ? Math.PI / 2 : -Math.PI / 2).translate(ca, cy, c);
+        }
+        if (o.panelUV) worldUV(g, [-s0, -y]);
+        else shiftUV(worldUV(g), r, 3);
+        B[o.bin].add(g, o.color, { vary: o.vary ?? 0.05, seed: Math.floor(r() * 1e6) });
+      }
+    }
+  };
+  const ribX = (x: number, dir: 1 | -1, z0: number, z1: number, y0: number, y1: number) => clad("x", x, dir, z0, z1, y0, y1, { bin: "ribbed", color: "#ffffff", PW: 1.2, PH: 0.3, th: 0.035, bev: 0.004, vary: 0.08 });
+
+  /* --- sân hiên quanh gara và quanh hồ --- */
+  const wing = (x: number, z: number) => x > WX0 - 0.1 && x < WX1 + 0.1 && z > WZ0 - 0.1;
+  const DX0 = DOOR_X - 0.6, DX1 = DOOR_X + 5.6, DZ0 = Z1 + 1.6, DZ1 = Z1 + 6.4;
+  const deck = (x: number, z: number) => x > DX0 && x < DX1 && z > DZ0 && z < DZ1;
+  pave(X, PX0 - 0.35, ZA, Z1);
+  pave(XL - 8, PX0 - 0.35, Z1, FZ0 - 0.35, 0, { skip: deck });
+  pave(PX0 - 0.35, PX1, ZA, Z0 - 8.35);
+  pave(XL - 8, FX0 - 0.35, FZ0 - 0.35, FZ1 + 0.35);
+  pave(XL - 8, PX1, FZ1 + 0.35, ZB, 0, { skip: (x, z) => wing(x, z) || deck(x, z) });
+  B.concrete.add(box(XL - 8.4, -0.3, Z1, XL - 8, 0.8, ZB, 1), CONC, { ao: [0, 0.6] });
+
+  /* --- viền granite quanh hồ chính (bo cạnh) --- */
+  cope(PX0 - 0.35, Z0 - 8.35, PX0, FZ0 - 0.35, 0.025);
+  cope(FX0 - 0.35, FZ0 - 0.35, PX0, FZ0, 0.025);
+  cope(FX0 - 0.35, FZ0, FX0, FZ1 + 0.35, 0.025);
+  cope(FX0, FZ1, PX1, FZ1 + 0.35, 0.025);
+  cope(PX0, Z0 - 8.35, PX1, Z0 - 8, 0.025);
+  // thành hồ chìm dưới nước (để khúc xạ thấy mép tường)
+  B.dark.add(box(PX0 - 0.35, -1.6, Z0 - 8, PX0, 0.0, FZ0 - 0.35, 2), "#1c2326", { ray: false });
+  solid(PX0 - 0.35, -1.6, Z0 - 8.35, PX0, 0.025, FZ0);
+
+  /* ================= tầng 1 ================= */
+  // khối tầng: mặt đứng ốp đá gân phía hồ chính
+  B.dark.add(box(PX1 + 0.02, -1.5, ZA, PX1 + 0.3, T1 - 0.03, ZB, 2), "#141416", { ray: false });
+  solid(PX1, -1.5, ZA, TX2, T1, ZB);
+  ribX(PX1, -1, ZA, ZB, WY - 0.25, T1 - 0.005);
+  // mặt trên bờ tràn (dưới màn nước) và các bờ khác
+  cope(PX1, ZA, PX1 + 0.3, U.z0, T1 + 0.03, 0.2);
+  cope(PX1, S.z1, PX1 + 0.3, ZB, T1 + 0.03, 0.2);
+  B.ribbed.add(box(PX1, T1 - 0.2, U.z0, PX1 + 0.3, T1, S.z1, 0.5), "#ffffff", { ray: false });
+  const t1Top = (z0: number, z1: number) => pave(PX1 + 0.3, TX2, z0, z1, T1, { alongZ: true });
+  t1Top(ZA, U.z0 - 0.4);
+  t1Top(S.z1 + 0.4, ZB);
+  // gờ granite quanh hồ trên và bể sục
+  cope(PX1 + 0.3, U.z0 - 0.4, TX2, U.z0, T1 + 0.03, 0.55);
+  cope(PX1 + 0.3, U.z1, TX2, S.z0, T1 + 0.03, 0.55);
+  cope(PX1 + 0.3, S.z1, TX2, S.z1 + 0.4, T1 + 0.03, 0.55);
+  cope(S.x1, S.z0, TX2, S.z1, T1 + 0.03, 0.55);
+  B.dark.add(box(PX1 + 0.3, 0.2, U.z0, TX2, 0.25, S.z1, 2), "#2a3a40", { ray: false }); // đáy hồ trên
+  // hố ngồi trũng: thành granite, sàn, băng ghế nệm, gối, bàn lửa
+  const lw = 0.22;
+  for (const [a, b, c, d] of [[L.x0, L.z0, L.x1, L.z0 + lw], [L.x0, L.z1 - lw, L.x1, L.z1], [L.x0, L.z0 + lw, L.x0 + lw, L.z1 - lw], [L.x1 - lw, L.z0 + lw, L.x1, L.z1 - lw]]) {
+    cope(a, b, c, d, 0.92, 0.72);
+    solid(a, 0.2, b, c, 0.92, d);
+  }
+  pave(L.x0 + lw, L.x1 - lw, L.z0 + lw, L.z1 - lw, 0.38, { L: 0.6, W: 0.6 });
+  const inX0 = L.x0 + lw, inX1 = L.x1 - lw, inZ0 = L.z0 + lw, inZ1 = L.z1 - lw;
+  const bench = (x0: number, z0: number, x1: number, z1: number, back: "x1" | "z0" | "z1") => {
+    cope(x0, z0, x1, z1, 0.55, 0.17);
+    solid(x0, 0.38, z0, x1, 0.55, z1);
+    const along = back !== "x1";
+    const len = along ? x1 - x0 : z1 - z0;
+    const n = Math.max(1, Math.round(len / 0.7));
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n;
+      const cx = along ? x0 + (x1 - x0) * f : (x0 + x1) / 2, cz = along ? (z0 + z1) / 2 : z0 + (z1 - z0) * f;
+      const seat = cushion(along ? len / n - 0.01 : x1 - x0 - 0.03, 0.12, along ? z1 - z0 - 0.03 : len / n - 0.01, 0.022, 0.04);
+      const m = new THREE.Matrix4().makeTranslation(cx, 0.615, cz);
+      B.fabric.add(worldUV(seat.body.applyMatrix4(m)), "#ece8df", { dirK: 0.6, vary: 0.02 });
+      for (const p of seat.pipes) B.fabric.add(worldUV(p.applyMatrix4(m)), "#dcd6ca", { dirK: 0.5 });
+      // nệm tựa dựng vào thành hố
+      const bx = along ? cx : x1 - 0.09, bz = along ? (back === "z0" ? z0 + 0.09 : z1 - 0.09) : cz;
+      const bc = cushion(along ? len / n - 0.02 : 0.42, 0.14, along ? 0.42 : len / n - 0.02, 0.03, 0.05);
+      const tilt = new THREE.Matrix4();
+      if (back === "x1") tilt.makeRotationZ(Math.PI / 2 + 0.18);
+      else tilt.makeRotationX(back === "z0" ? Math.PI / 2 - 0.18 : -Math.PI / 2 + 0.18);
+      const mb = new THREE.Matrix4().makeTranslation(bx, 0.88, bz).multiply(tilt);
+      B.fabric.add(worldUV(bc.body.applyMatrix4(mb)), "#e8e4da", { dirK: 0.6, vary: 0.02 });
+      for (const p of bc.pipes) B.fabric.add(worldUV(p.applyMatrix4(mb)), "#d8d2c6", { dirK: 0.5 });
+      if (i % 2 === 0) {
+        const pm = new THREE.Matrix4().makeTranslation(bx + (along ? 0.15 : -0.12), 0.85, bz + (along ? (back === "z0" ? 0.12 : -0.12) : 0.15)).multiply(new THREE.Matrix4().makeRotationY(along ? (back === "z0" ? 0.15 : Math.PI - 0.15) : -Math.PI / 2 + 0.15)).multiply(new THREE.Matrix4().makeRotationX(-0.25));
+        B.fabric.add(worldUV(pillow(0.44, 0.44, 0.15).applyMatrix4(pm)), i % 4 ? "#d9cdb5" : "#2f5f93", { dirK: 0.5 });
+      }
+    }
+  };
+  bench(inX0, inZ0, inX1, inZ0 + 0.55, "z0");
+  bench(inX0, inZ1 - 0.55, inX1, inZ1, "z1");
+  bench(inX1 - 0.55, inZ0 + 0.55, inX1, inZ1 - 0.55, "x1");
+  fireTable(k, LC.x - 0.2, 0.38, LC.z);
+  glow(box(LC.x - 0.68, 0.705, LC.z - 0.17, LC.x + 0.28, 0.712, LC.z + 0.17), [2.2, 0.8, 0.22]);
+  const flames = [0, Math.PI / 3, (2 * Math.PI) / 3].map((a) => new THREE.PlaneGeometry(0.9, 0.42).translate(0, 0.21, 0).applyMatrix4(at(LC.x - 0.2, 0.71, LC.z, a)));
+  // vòi phun: miệng phun inox trên mặt đá, tia nước vồng xuống hồ chính
+  const jets: THREE.BufferGeometry[] = [];
+  const jetPts: [number, number, number][] = [];
+  const parts: { o: THREE.Vector3; v: THREE.Vector3; ph: number; life: number; kind: number; size: number }[] = [];
+  const jetZ: number[] = [];
+  for (let z = S.z1 + 1; z < S.z1 + 6; z += 1) jetZ.push(z);
+  for (const z of jetZ) {
+    B.metal.add(new THREE.CylinderGeometry(0.035, 0.04, 0.06, 16).rotateZ(Math.PI / 2).translate(PX1 - 0.02, 0.63, z), "#d5d8dc");
+    B.dark.add(new THREE.CylinderGeometry(0.012, 0.012, 0.062, 10).rotateZ(Math.PI / 2).translate(PX1 - 0.025, 0.63, z), "#050506", { ray: false });
+    const p0 = V(PX1 - 0.05, 0.63, z), pc = V(PX1 - 0.55, 1.0, z), p2 = V(PX1 - 1.1, WY, z);
+    const c = new THREE.QuadraticBezierCurve3(p0, pc, p2);
+    jets.push(new THREE.TubeGeometry(c, 24, 0.016, 6, false));
+    jetPts.push([p2.x, z, 0.8]);
+    // giọt nước dọc tia (rời tia ở nửa sau) và bắn tung nơi rơi
+    for (let i = 0; i < 26; i++) {
+      const t = 0.4 + r() * 0.55;
+      const o = c.getPointAt(t);
+      const tan = c.getTangentAt(t).multiplyScalar(2.4);
+      parts.push({ o, v: tan.add(V((r() - 0.5) * 0.3, (r() - 0.5) * 0.3, (r() - 0.5) * 0.3)), ph: r(), life: 0.18 + r() * 0.12, kind: 0, size: 0.012 + r() * 0.01 });
+    }
+    for (let i = 0; i < 30; i++) {
+      const a = r() * Math.PI * 2, s = 0.3 + r() * 0.9;
+      const vy = 0.6 + r() * 1.2;
+      parts.push({ o: V(p2.x + (r() - 0.5) * 0.06, WY + 0.01, z + (r() - 0.5) * 0.06), v: V(Math.cos(a) * s * 0.5 - 0.2, vy, Math.sin(a) * s * 0.5), ph: r(), life: (2 * vy) / 9.8, kind: 0, size: 0.01 + r() * 0.012 });
+    }
+  }
+
+  /* ================= tầng 2 ================= */
+  B.dark.add(box(TX2 + 0.02, T1 - 0.3, ZA, TX2 + 0.3, T2 - 0.03, ZB, 2), "#141416", { ray: false });
+  solid(TX2, T1 - 0.3, ZA, WX, T2, ZB);
+  ribX(TX2, -1, ZA, ZB, T1 - 0.02, T2 - 0.005);
+  cope(TX2, ZA, TX2 + 0.3, SS.z0, T2 + 0.03, 0.2);
+  cope(TX2, SS.z1, TX2 + 0.3, ZB, T2 + 0.03, 0.2);
+  B.ribbed.add(box(TX2, T2 - 0.2, SS.z0, TX2 + 0.3, T2, SS.z1, 0.5), "#ffffff", { ray: false });
+  const pebX = WX - 0.5;
+  const t2Top = (x0: number, x1: number, z0: number, z1: number) => pave(x0, x1, z0, z1, T2, { alongZ: true, skip: (_x, z) => z > zs - 0.6 && z < zEnd + 1.7 && _x > X + 17.9 });
+  t2Top(TX2 + 0.3, pebX, ZA, SS.z0 - 0.4);
+  t2Top(TX2 + 0.3, pebX, SS.z1 + 0.4, ZB);
+  t2Top(SS.x1 + 0.4, pebX, SS.z0 - 0.4, SS.z1 + 0.4);
+  // dải sỏi cuội chân tường chắn, cỏ lau mọc ven
+  B.pebbles.add(box(pebX, T2 - 0.25, ZA, WX, T2 - 0.01, ZB, 1), "#ffffff", { ray: true });
+  for (let z = ZA + 0.7; z < ZB - 0.5; z += 1.15 + r() * 0.5) {
+    if (z > zs - 0.8 && z < zEnd + 1.9) continue;
+    if (r() < 0.6) grassClump(k, pebX + 0.25, T2 - 0.01, z, 0.18, 0.75, 34);
+    else agave(k, pebX + 0.25, T2 - 0.01, z, 0.55, Math.floor(r() * 1e5));
+  }
+  cope(TX2 + 0.3, SS.z0 - 0.4, SS.x1 + 0.4, SS.z0, T2 + 0.03, 0.3);
+  cope(TX2 + 0.3, SS.z1, SS.x1 + 0.4, SS.z1 + 0.4, T2 + 0.03, 0.3);
+  cope(SS.x1, SS.z0, SS.x1 + 0.4, SS.z1, T2 + 0.03, 0.3);
+  B.dark.add(box(TX2 + 0.3, T2 - 0.25, SS.z0, SS.x1, T2 - 0.2, SS.z1, 2), "#3a5058", { ray: false });
+  for (const z of [SS.z0 + 0.95, SS.z0 + 2.25]) ledgeLounger(k, at(X + 15.2, SS.y - 0.21, z, Math.PI));
+  teakLounger(k, at(X + 15.4, T2, Zm - 2.2), "#ebe7de", "#2f5f93");
+  teakLounger(k, at(X + 15.4, T2, Zm - 0.9), "#ebe7de", "#d6c9ae");
+  stool(k, X + 14.3, T2, Zm - 1.55);
+  // khăn tắm gấp trên đôn
+  B.fabric.add(worldUV(rbox(0.32, 0.06, 0.22, 0.025, 3).translate(X + 14.3, T2 + 0.45, Zm - 1.55)), "#e9e4d8", { dirK: 0.4 });
+
+  // lan can kính không khung + chân kẹp inox
+  const glassRun = (z0: number, z1: number) => {
+    for (let z = z0; z < z1 - 0.05; z += 1.5) {
+      const ze = Math.min(z + 1.5, z1);
+      k.glass.push(box(TX2 + 0.12, T2 + 0.04, z + 0.012, TX2 + 0.134, T2 + 1.05, ze - 0.012, 10));
+      for (const zz of [z + 0.3, ze - 0.3]) B.metal.add(rbox(0.07, 0.13, 0.07, 0.01).translate(TX2 + 0.127, T2 + 0.08, zz), "#cfd3d7");
+    }
+    B.metal.add(rbox(0.035, 0.02, z1 - z0, 0.006).translate(TX2 + 0.127, T2 + 1.06, (z0 + z1) / 2), "#cfd3d7");
+  };
+  const stairZ0 = Zm - 9.1, stairZ1 = Zm - 8.1;
+  glassRun(ZA, stairZ0);
+  glassRun(stairZ1, SS.z0 - 0.4);
+  glassRun(SS.z1 + 0.4, ZB);
+
+  /* ================= bậc đá ================= */
+  // lối đá bước qua hồ chính, LED dưới mép
+  for (let x = PX0 + 0.5; x < X + 6.4; x += 0.95) {
+    const g = slabGeo(0.75, 1.0, 0.12, 0.012, 1).translate(x + 0.375, 0.05, (stairZ0 + stairZ1) / 2);
+    B.granite.add(shiftUV(worldUV(g), r), "#ffffff", { vary: 0.05 });
+    B.dark.add(box(x + 0.1, -1.5, stairZ0 + 0.15, x + 0.65, -0.07, stairZ1 - 0.15), "#111214", { ray: false });
+    glow(box(x + 0.06, -0.075, stairZ0 - 0.004, x + 0.69, -0.065, stairZ0 + 0.004), LED);
+    up(x + 0.375, -0.05, stairZ0 - 0.1, 0.25, WARM, 1.2);
+  }
+  /** bậc thang: thân granite, mặt bậc đá vôi có mũi nhô, LED hắt xuống cổ bậc */
+  const stairs = (xa: number, xb: number, y0: number, y1: number, n: number) => {
+    const run = (xb - xa) / n, rise = (y1 - y0) / n;
+    for (let i = 0; i < n; i++) {
+      const top = y0 + rise * (i + 1), x0 = xa + run * i;
+      B.granite.add(box(x0, y0 - 0.4, stairZ0, xb, top - 0.04, stairZ1, 0.5), "#ffffff", { vary: 0.04 });
+      solid(x0, y0 - 0.4, stairZ0, xb, top, stairZ1);
+      const g = slabGeo(run + 0.03, stairZ1 - stairZ0, 0.04, 0.006).translate(x0 + run / 2 - 0.015, top, (stairZ0 + stairZ1) / 2);
+      B.limestone.add(shiftUV(worldUV(g), r), LIME, { vary: 0.05 });
+      glow(box(x0 - 0.025, top - 0.05, stairZ0 + 0.06, x0 - 0.018, top - 0.042, stairZ1 - 0.06), LED);
+      up(x0 - 0.05, top - 0.1, (stairZ0 + stairZ1) / 2, 0.25, WARM, 1.0);
+    }
+    for (const z of [stairZ0 + 0.05, stairZ1 - 0.05]) {
+      const c = new THREE.LineCurve3(V(xa, y0 + 0.95, z), V(xb, y1 + 0.95, z));
+      B.metal.add(new THREE.TubeGeometry(c, 2, 0.022, 12), "#cfd3d7");
+      for (const t of [0.1, 0.9]) B.metal.add(new THREE.CylinderGeometry(0.018, 0.018, 0.95, 10).translate(xa + (xb - xa) * t, y0 + (y1 - y0) * t + 0.47, z), "#cfd3d7");
+    }
+  };
+  stairs(X + 6.6, PX1, 0, T1, 4);
+  stairs(X + 11.4, TX2, T1, T2, 6);
+
+  /* ================= tường chắn bê tông ================= */
+  const colW = 2.4;
+  for (let z = ZA; z < ZB + 0.4 - 0.01; z += colW) {
+    const z1 = Math.min(z + colW, ZB + 0.4);
+    const top = wallTop((z + z1) / 2);
+    B.dark.add(box(WX + 0.02, T2 - 0.3, z, WX + 0.4, top, z1, 2), "#3c3a37", { ray: false });
+    solid(WX, T2 - 0.3, z, WX + 0.4, top, z1);
+    clad("x", WX, -1, z, z1, T2 - 0.02, top, { bin: "concrete", color: CONC, PW: 2.4, PH: 1.2, th: 0.03, bev: 0.004, bond: false, panelUV: true, vary: 0.04 });
+    const cap = slabGeo(0.48, z1 - z - 0.008, 0.07, 0.01).translate(WX + 0.2, top + 0.07, (z + z1) / 2);
+    B.limestone.add(shiftUV(worldUV(cap), r), "#cdc7ba", { vary: 0.04 });
+  }
+  for (let x = XL - 8; x < WX + 0.4 - 0.01; x += colW) {
+    const x1 = Math.min(x + colW, WX);
+    if (x1 - x < 0.05) continue;
+    B.dark.add(box(x, -0.3, ZB + 0.02, x1, FW, ZB + 0.4, 2), "#3c3a37", { ray: false });
+    solid(x, -0.3, ZB, x1, FW, ZB + 0.4);
+    clad("z", ZB, -1, x, x1, -0.02, FW, { bin: "concrete", color: CONC, PW: 2.4, PH: 1.2, th: 0.03, bev: 0.004, bond: false, panelUV: true, vary: 0.04 });
+  }
+  B.limestone.add(worldUV(box(XL - 8, FW, ZB - 0.04, WX, FW + 0.07, ZB + 0.44, 2)), "#cdc7ba", { vary: 0.03 });
+  for (let x = X; x < WX + 0.4 - 0.01; x += colW) {
+    const x1 = Math.min(x + colW, WX + 0.4);
+    B.dark.add(box(x, -0.3, ZA - 0.4, x1, 2.5, ZA - 0.02, 2), "#3c3a37", { ray: false });
+    solid(x, -0.3, ZA - 0.4, x1, 2.5, ZA);
+    clad("z", ZA, 1, x, x1, -0.02, 2.5, { bin: "concrete", color: CONC, PW: 2.4, PH: 1.2, th: 0.03, bev: 0.004, bond: false, panelUV: true, vary: 0.04 });
+  }
+  // hàng rào nan ngang màu đen trên đỉnh tường
+  const fence = (ax: number, az: number, bx: number, bz: number, base: number) => {
+    const len = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(-(bz - az), bx - ax);
+    const m = at((ax + bx) / 2, base, (az + bz) / 2, yaw);
+    for (let kk = 0; kk < 8; kk++) B.plain.add(rbox(len - 0.02, 0.12, 0.028, 0.006).translate(0, 0.12 + kk * 0.17, 0).applyMatrix4(m), "#1b1c1e", { vary: 0.03, ray: false });
+    B.plain.add(rbox(0.06, 1.45, 0.06, 0.008).translate(-len / 2, 0.72, 0.04).applyMatrix4(m), "#121214", { ray: false });
+  };
+  for (let z = ZA; z < ZB - 0.5; z += colW) fence(WX + 0.2, z, WX + 0.2, Math.min(z + colW, ZB), wallTop(z + colW / 2) + 0.14);
+  for (let x = XL - 8; x < WX - 0.5; x += colW) fence(x, ZB + 0.2, Math.min(x + colW, WX), ZB + 0.2, FW + 0.07);
+
+  // cầu thang dài men tường: bậc đá vôi mũi nhô, LED dưới mũi bậc, lan can kính nghiêng, tay vịn inox
+  for (let i = 0; i < STEPS; i++) {
+    const zi = zs + i * RUN, top = T2 + RISE * (i + 1);
+    B.granite.add(box(X + 18, top - RISE - 0.02, zi, WX, top - 0.04, zEnd + 1.6, 0.6), "#ffffff", { vary: 0.04 });
+    solid(X + 18, T2, zi, WX, top, zEnd + 1.6);
+    const g = slabGeo(WX - X - 18, RUN + 0.03, 0.04, 0.006).translate((X + 18 + WX) / 2, top, zi + RUN / 2 - 0.015);
+    B.limestone.add(shiftUV(worldUV(g), r), LIME, { vary: 0.05 });
+    glow(box(X + 18.06, top - 0.052, zi - 0.026, WX - 0.06, top - 0.044, zi - 0.018), LED);
+  }
+  const yEnd = T2 + RISE * STEPS;
+  {
+    const a = V(X + 17.98, T2, zs), b = V(X + 17.98, T2 + 1.05, zs);
+    const c = V(X + 17.98, yEnd + 1.05, zEnd), d = V(X + 17.98, yEnd, zEnd);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([a, d, c, b].flatMap((v) => [v.x, v.y, v.z]), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.computeVertexNormals();
+    k.glass.push(worldUV(g));
+    B.metal.add(new THREE.TubeGeometry(new THREE.LineCurve3(V(X + 17.98, T2 + 1.08, zs), V(X + 17.98, yEnd + 1.08, zEnd)), 2, 0.025, 12), "#cfd3d7");
+    B.metal.add(new THREE.TubeGeometry(new THREE.LineCurve3(V(WX - 0.08, T2 + 0.9, zs), V(WX - 0.08, yEnd + 0.9, zEnd)), 2, 0.02, 12), "#cfd3d7");
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      B.metal.add(new THREE.CylinderGeometry(0.01, 0.01, 0.08, 8).rotateZ(Math.PI / 2).translate(WX - 0.04, T2 + 0.9 + (yEnd - T2) * t, zs + (zEnd - zs) * t), "#cfd3d7");
+    }
+  }
+  // đèn tường hắt hai đầu
+  const sconce = (x: number, z: number, nx: number, nz: number, y: number) => {
+    const w = 0.1, h = 0.32, d = 0.1;
+    const g = rbox(nx ? d : w, h, nx ? w : d, 0.01).translate(x + nx * d * 0.5, y, z + nz * d * 0.5);
+    B.plain.add(g, "#1c1c1e", { ray: false });
+    glow(box(x + nx * 0.02 - (nx ? 0.04 : 0.035), y - h / 2 - 0.003, z + nz * 0.02 - (nz ? 0.04 : 0.035), x + nx * 0.02 + (nx ? 0.04 : 0.035), y - h / 2 + 0.002, z + nz * 0.02 + (nz ? 0.04 : 0.035)), [6, 4.2, 2.4]);
+    glow(box(x + nx * 0.02 - (nx ? 0.04 : 0.035), y + h / 2 - 0.002, z + nz * 0.02 - (nz ? 0.04 : 0.035), x + nx * 0.02 + (nx ? 0.04 : 0.035), y + h / 2 + 0.003, z + nz * 0.02 + (nz ? 0.04 : 0.035)), [3, 2.1, 1.2]);
+  };
+  for (const z of sconcesR) sconce(WX - 0.03, z, -1, 0, T2 + 1.75);
+  for (const x of sconcesF) sconce(x, ZB - 0.03, 0, -1, 1.75);
+
+  /* ================= bồn cây ================= */
+  type Pl = { x: number; z: number; y: number; w: number; d: number; tree: "olive" | "grass" | "shrub" | "agave" | "box" };
+  const planters: Pl[] = [
+    { x: X + 1.4, z: Z0 + 0.6, y: 0, w: 1.4, d: 1.4, tree: "olive" },
+    { x: XL + 3, z: Z1 + 1.5, y: 0, w: 1.4, d: 1.4, tree: "olive" },
+    { x: X + 17, z: Zm - 1.5, y: T2, w: 1.3, d: 1.3, tree: "olive" },
+    { x: X + 17, z: Zm + 3.5, y: T2, w: 1.3, d: 1.3, tree: "olive" },
+    { x: X + 15.2, z: Zm + 8.5, y: T2, w: 3, d: 0.9, tree: "grass" },
+    { x: X + 10.6, z: Zm + 12, y: T1, w: 3, d: 0.9, tree: "agave" },
+    { x: X + 10.6, z: Zm - 11, y: T1, w: 3, d: 0.9, tree: "box" },
+    { x: WX1 + 3, z: ZB - 1.2, y: 0, w: 4, d: 1, tree: "grass" },
+    { x: PX1 - 2.5, z: ZB - 1.2, y: 0, w: 4, d: 1, tree: "shrub" },
+    { x: X + 1.4, z: Z0 + 5.5, y: 0, w: 1.2, d: 1.2, tree: "agave" },
+    { x: X + 1.4, z: Z1 - 1.2, y: 0, w: 1.2, d: 1.2, tree: "box" },
+    { x: XL + 8.5, z: Z1 + 1.5, y: 0, w: 2.4, d: 0.8, tree: "grass" },
+  ];
+  for (const p of planters) {
+    const h = p.tree === "olive" ? 0.75 : 0.55;
+    const x0 = p.x - p.w / 2, x1 = p.x + p.w / 2, z0 = p.z - p.d / 2, z1 = p.z + p.d / 2;
+    // thành bồn: bốn tấm bê tông dày 8 cm, mép trên vát
+    for (const [a, b, c, d] of [[x0, z0, x1, z0 + 0.08], [x0, z1 - 0.08, x1, z1], [x0, z0 + 0.08, x0 + 0.08, z1 - 0.08], [x1 - 0.08, z0 + 0.08, x1, z1 - 0.08]]) {
+      const g = slabGeo(c - a, d - b, h, 0.008).translate((a + c) / 2, p.y + h, (b + d) / 2);
+      B.concrete.add(shiftUV(worldUV(g), r), "#dcd6cb", { vary: 0.03, ao: [p.y, 0.25] });
+    }
+    solid(x0, p.y, z0, x1, p.y + h, z1);
+    const top = p.y + h - 0.05;
+    B[p.tree === "agave" || p.tree === "grass" ? "pebbles" : "mulch"].add(box(x0 + 0.08, top - 0.05, z0 + 0.08, x1 - 0.08, top, z1 - 0.08, 0.5), "#ffffff", { ray: true });
+    if (p.tree === "olive") {
+      olive(k, p.x, top, p.z, 1.1, Math.round(p.x * 13 + p.z * 7));
+      up(p.x + 0.45, top + 0.1, p.z + 0.35, 2.2, WARM, 4.5, V(-0.3, 1, -0.25), 0.45);
+      B.metal.add(new THREE.CylinderGeometry(0.035, 0.03, 0.08, 12).rotateX(-0.4).translate(p.x + 0.45, top + 0.04, p.z + 0.35), "#2a2b2d");
+      glow(new THREE.CircleGeometry(0.026, 12).rotateX(-Math.PI / 2 - 0.4).translate(p.x + 0.45, top + 0.081, p.z + 0.34), [5, 3.6, 2]);
+    } else if (p.tree === "grass") for (let kk = 0; kk < Math.round(p.w / 0.5); kk++) grassClump(k, x0 + 0.3 + kk * 0.5, top, p.z, 0.2, 0.8, 40);
+    else if (p.tree === "agave") for (let kk = 0; kk < Math.max(1, Math.round(p.w / 0.9)); kk++) agave(k, x0 + (p.w / Math.max(1, Math.round(p.w / 0.9))) * (kk + 0.5), top, p.z, 0.75, Math.floor(r() * 1e5));
+    else if (p.tree === "box") for (let kk = 0; kk < Math.max(1, Math.round(p.w / 0.8)); kk++) boxBall(k, x0 + (p.w / Math.max(1, Math.round(p.w / 0.8))) * (kk + 0.5), top, p.z, 0.36);
+    else for (let kk = 0; kk < Math.round(p.w / 0.9); kk++) shrub(k, x0 + 0.45 + kk * 0.9, top - 0.1, p.z, 0.45);
+  }
+  // hàng hoàng dương cắt tròn dọc sân hiên phía hồ
+  for (let z = Z0 + 2.5; z < Z1 - 3; z += 3.2) {
+    if (Math.abs(z - (Z0 + 5.5)) < 1.2) continue;
+    boxBall(k, X + 2.55, 0, z, 0.3);
+  }
+
+  /* ================= sàn gỗ trước cửa trượt, sofa, thảm, đèn lồng ================= */
+  {
+    const bw = 0.14, gap = 0.006;
+    B.dark.add(box(DX0, -0.2, DZ0, DX1, 0.06, DZ1, 1), "#1a1511", { ray: false });
+    for (let z = DZ0 + 0.003; z < DZ1 - 0.02; z += bw + gap) {
+      let x = DX0 + 0.003 - r() * 1.5;
+      while (x < DX1 - 0.02) {
+        const len = 1.6 + r() * 1.4;
+        const a = Math.max(x, DX0 + 0.003), b = Math.min(x + len, DX1 - 0.003);
+        if (b - a > 0.1) {
+          const g = slabGeo(b - a - 0.004, Math.min(bw, DZ1 - z - 0.003), 0.03, 0.003).translate((a + b) / 2, 0.1, z + bw / 2);
+          B.teak.add(shiftUV(worldUV(g), r, 3), "#cdb59a", { vary: 0.07, seed: Math.floor(r() * 1e6) });
+        }
+        x += len;
+      }
+    }
+    solid(DX0, -0.2, DZ0, DX1, 0.1, DZ1);
+    B.dark.add(box(DX0 + 0.1, -0.2, DZ1 - 0.06, DX1 - 0.1, 0.03, DZ1 + 0.01), "#0e0f10", { ray: false });
+    glow(box(DX0 + 0.12, 0.03, DZ1 + 0.002, DX1 - 0.12, 0.04, DZ1 + 0.008), LED);
+    const cx = (DX0 + DX1) / 2, cz = (DZ0 + DZ1) / 2;
+    rug(k, DX0 + 0.5, DZ0 + 0.9, DX1 - 0.5, DZ1 - 0.25, 0.1);
+    sofa(k, at(cx, 0.1, DZ1 - 0.62, Math.PI), 3.2, ["#2f5f93", "#d9cdb5", "#e9e3d6", "#2f5f93"]);
+    sofa(k, at(DX0 + 0.6, 0.1, cz + 0.3, Math.PI / 2), 0.85, ["#d9cdb5"]);
+    sofa(k, at(DX1 - 0.6, 0.1, cz + 0.3, -Math.PI / 2), 0.85, ["#2f5f93"]);
+    solid(cx - 1.75, 0.1, DZ1 - 1.07, cx + 1.75, 0.75, DZ1 - 0.17);
+    // bàn trà: mặt teak nan, chân đá
+    for (let i = 0; i < 5; i++) B.teak.add(rbox(1.2, 0.035, 0.12, 0.008).translate(cx, 0.46, cz + 0.15 + i * 0.13), "#c09a76", { vary: 0.06 });
+    B.concrete.add(worldUV(slabGeo(1.0, 0.5, 0.33, 0.01).translate(cx, 0.44, cz + 0.41)), "#cfc8bb", { vary: 0.02 });
+    solid(cx - 0.6, 0.1, cz + 0.1, cx + 0.6, 0.48, cz + 0.72);
+    lantern(k, cx - 0.3, 0.478, cz + 0.36, 0.3);
+    lantern(k, DX0 + 0.35, 0.1, DZ0 + 0.35, 0.6);
+    lantern(k, DX1 - 0.35, 0.1, DZ0 + 0.35, 0.45);
+    up(cx - 0.3, 0.75, cz + 0.36, 0.7, WARM, 2.5);
+    up(DX0 + 0.35, 0.4, DZ0 + 0.35, 0.8, WARM, 2.5);
+    up(DX1 - 0.35, 0.35, DZ0 + 0.35, 0.7, WARM, 2.5);
+  }
+
+  /* ================= cánh nhà bên kia hồ ================= */
+  {
+    const cx = (WX0 + WX1) / 2;
+    // sàn gỗ trong nhà
+    for (let z = WZ0; z < WZ1; z += 0.2) B.teak.add(shiftUV(worldUV(slabGeo(WX1 - WX0, 0.196, 0.04, 0.002).translate(cx, 0.03, z + 0.1)), r, 3), "#b48d6a", { vary: 0.05 });
+    B.concrete.add(box(WX0, 0, WZ1 - 0.25, WX1, 3.2, WZ1, 1), "#d4c8b4", { ao: [0, 0.5] });
+    B.concrete.add(box(WX0, 0, WZ0, WX0 + 0.25, 6.6, WZ1, 1), "#d4c8b4");
+    solid(WX0, 0, WZ1 - 0.25, WX1, 3.2, WZ1);
+    // trần ốp gỗ + đèn âm trần
+    for (let x = WX0; x < WX1; x += 0.15) B.teakDark.add(worldUV(box(x + 0.005, 3.08, WZ0 - 1.8, x + 0.145, 3.11, WZ1, 4)), "#8a6446", { vary: 0.06, ray: false });
+    B.dark.add(box(WX0, 3.11, WZ0 - 1.8, WX1, 3.2, WZ1, 2), "#16130f", { ray: false });
+    for (let x = WX0 + 1.5; x < WX1 - 1.6; x += 2.4) {
+      glow(new THREE.CircleGeometry(0.06, 16).rotateX(Math.PI / 2).translate(x, 3.075, WZ0 + 1.6), [6, 4.6, 3.2]);
+      glow(new THREE.CircleGeometry(0.06, 16).rotateX(Math.PI / 2).translate(x, 3.075, WZ0 - 0.9), [6, 4.6, 3.2]);
+    }
+    // tranh trên tường, rèm vải
+    for (const [i, x] of [WX0 + 3, cx + 2].entries()) {
+      B.plain.add(box(x - 0.95, 0.95, WZ1 - 0.28, x + 0.95, 2.25, WZ1 - 0.25), "#101010", { ray: false });
+      B.plain.add(box(x - 0.9, 1.0, WZ1 - 0.29, x + 0.9, 2.2, WZ1 - 0.28), i ? "#9a5440" : "#46668a", { ray: false, tint: (q, c) => c.multiplyScalar(0.7 + 0.6 * fbm(q.x * 3, q.y * 3)) });
+    }
+    for (const x0 of [WX0 + 0.3, WX1 - 2.3]) {
+      const folds = 14, w = 1.2;
+      for (let f = 0; f < folds; f++) {
+        const x = x0 + (f / folds) * w;
+        B.fabric.add(worldUV(new THREE.CylinderGeometry(0.05, 0.05, 2.9, 8, 1, true).scale(1, 1, 0.6).translate(x, 1.5, WZ0 + 0.25)), "#e8e2d4", { ray: false, dirK: 0.3 });
+      }
+    }
+    sofa(k, at(cx - 1, 0.07, WZ1 - 1.8, 0), 3, ["#46668a", "#d9cdb5"]);
+    B.concrete.add(worldUV(slabGeo(1.4, 0.7, 0.36, 0.01).translate(cx - 1, 0.43, WZ1 - 3.05)), "#d8d2c6");
+    rug(k, cx - 3, WZ1 - 4.2, cx + 1, WZ1 - 1.1, 0.07);
+    // đèn sàn
+    B.metal.add(new THREE.CylinderGeometry(0.012, 0.012, 1.5, 8).translate(cx + 1.2, 0.82, WZ1 - 1.4), "#2b2b2d");
+    glow(new THREE.CylinderGeometry(0.17, 0.2, 0.28, 20, 1, true).translate(cx + 1.2, 1.6, WZ1 - 1.4), [2.6, 1.9, 1.1]);
+    // sàn tầng trên đua ra, mặt đứng sẫm
+    B.plain.add(box(WX0, 3.2, WZ0 - 1.8, WX1, 3.7, WZ1, 1), "#3a3836", { vary: 0.02, ray: false });
+    for (let z = WZ0 - 1.8; z < WZ0 + 1.2; z += 0.15) B.teak.add(worldUV(box(WX0, 3.7, z + 0.004, WX1 - 1.6, 3.725, z + 0.146, 2)), "#a48262", { vary: 0.06, ray: false });
+    B.concrete.add(box(WX0, 3.7, WZ1 - 0.25, WX1, 6.6, WZ1, 1), "#d4c8b4");
+    B.plain.add(box(WX0, 6.5, WZ0 + 1.2, WX1, 6.6, WZ1, 1), "#b9b0a2", { ray: false });
+    for (let x = WX0 + 1.5; x < WX1 - 1.6; x += 2.4) glow(new THREE.CircleGeometry(0.06, 16).rotateX(Math.PI / 2).translate(x, 6.49, WZ0 + 2.6), [6, 4.6, 3.2]);
+    B.plain.add(box(WX0, 6.6, WZ0 + 0.2, WX1, 7.0, WZ1, 1), "#3a3836", { vary: 0.02, ray: false });
+    // cột ốp ván gỗ đứng
+    for (let x = WX1 - 1.6; x < WX1; x += 0.16) B.teakDark.add(shiftUV(worldUV(box(x + 0.004, 0, WZ0 - 0.3, x + 0.156, 6.6, WZ0 - 0.28, 1)), r), "#9c6e4c", { vary: 0.1 });
+    B.teakDark.add(box(WX1 - 1.6, 0, WZ0 - 0.28, WX1, 6.6, WZ1, 1), "#8a6446", { vary: 0.05 });
+    solid(WX1 - 1.6, 0, WZ0 - 0.3, WX1, 6.6, WZ1);
+    // khung kính đen mảnh
+    for (let x = WX0 + 0.25; x < WX1 - 1.6; x += 1.2) {
+      B.plain.add(box(x - 0.022, 0, WZ0 - 0.03, x + 0.022, 3.2, WZ0 + 0.03), "#1a1a1c", { ray: false });
+      B.plain.add(box(x - 0.022, 3.7, WZ0 + 1.17, x + 0.022, 6.5, WZ0 + 1.23), "#1a1a1c", { ray: false });
+    }
+    B.plain.add(box(WX0 + 0.25, 3.07, WZ0 - 0.03, WX1 - 1.6, 3.12, WZ0 + 0.03), "#1a1a1c", { ray: false });
+    k.glass.push(box(WX0 + 0.25, 0, WZ0 - 0.01, WX1 - 1.6, 3.2, WZ0 + 0.01, 20));
+    k.glass.push(box(WX0 + 0.25, 3.7, WZ0 + 1.19, WX1 - 1.6, 6.5, WZ0 + 1.21, 20));
+    k.glass.push(box(WX0, 3.74, WZ0 - 1.8, WX1 - 1.6, 4.75, WZ0 - 1.78, 20));
+    dining(k, WX1 + 4, FZ1 + 5);
+    up(WX1 + 4, 2.2, FZ1 + 5, 0.8, WARM, 4);
+    lantern(k, WX1 + 4.4, 0.76, FZ1 + 5, 0.4);
+  }
+
+  /* ================= cây trên đồi ================= */
+  const onHill = (x: number, z: number) => x >= WX + 1 || z >= ZB + 1 || x <= XL - 9 || z <= ZA - 1;
+  let n = 0, tries = 0;
+  while (n < 460 && tries++ < 7000) {
+    const x = WX - 40 + r() * 105, z = ZA - 30 + r() * (ZB - ZA + 75);
+    if (!onHill(x, z)) continue;
+    const d = Math.hypot(x - HOME.x, z - HOME.z);
+    if (d > 85 || r() < d / 140) continue;
+    shrub(k, x, Hh(x, z) - 0.15, z, 0.7 + r() * 1.3);
+    n++;
+  }
+  for (let z = ZA; z < ZB; z += 1.4) shrub(k, WX + 1.2 + r() * 0.8, Hh(WX + 1.6, z) - 0.1, z + r(), 0.8 + r() * 0.6);
+  for (let x = XL - 7; x < WX; x += 1.6) shrub(k, x + r(), Hh(x, ZB + 1.6) - 0.1, ZB + 1.3 + r() * 0.8, 0.8 + r() * 0.6);
+  const trees: [number, number][] = [];
+  tries = 0;
+  while (trees.length < 26 && tries++ < 4000) {
+    const x = WX - 30 + r() * 80, z = ZA - 20 + r() * (ZB - ZA + 50);
+    if (!onHill(x, z) || (x < WX + 3 && z < ZB + 3) || trees.some(([a, b]) => Math.hypot(a - x, b - z) < 5.5)) continue;
+    if (Math.hypot(x - HOME.x, z - HOME.z) > 70) continue;
+    trees.push([x, z]);
+    const lit = x < WX + 7 || z < ZB + 7;
+    if (lit) up(x - 0.7, Hh(x, z) + 0.2, z - 0.5, 3.2, WARM, 14, V(0.25, 1, 0.15), 0.55);
+    eucalyptus(k, x, Hh(x, z) - 0.2, z, 11 + r() * 8, 500 + trees.length);
+    await yieldFn();
+  }
+  up(WX + 2, Hh(WX + 2.5, Zm + 7) + 0.3, Zm + 7, 4.5, WARM, 15, V(-0.2, 1, 0), 0.5);
+  eucalyptus(k, WX + 2.5, Hh(WX + 2.5, Zm + 7) - 0.2, Zm + 7, 14, 777, 9);
+  for (let i = 0; i < 9; i++) {
+    const x = WX + 34 + r() * 22, z = ZA + r() * (ZB - ZA + 30);
+    fanPalm(k, x, Hh(x, z) - 0.2, z, 13 + r() * 7, 900 + i);
+  }
+
+  /* ================= nước ================= */
+  const mainLines: [number, number, number, number][] = [[PX1 - 0.32, U.z0 + 0.1, U.z1 - 0.1, 1], [PX1 - 0.32, S.z0 + 0.1, S.z1 - 0.1, 1]];
+  const water: PoolSpec[] = [
+    { x0: PX0, x1: PX1, z0: Z0 - 8, z1: FZ0, y: WY, depth: 1.5, lamps: lampsR, open: [false, false, false, true], lines: mainLines, pts: jetPts.slice(0, 6) },
+    { x0: FX0, x1: PX1, z0: FZ0, z1: FZ1, y: WY, depth: 1.5, lamps: lampsF },
+    { ...U, depth: 0.6, lamps: [V(TX2, U.y - 0.35, U.z0 + 1.5), V(TX2, U.y - 0.35, U.z1 - 1.2)], flow: [-0.22, 0], spill: [0, PX1], lines: [[TX2 - 0.24, SS.z0 + 0.1, SS.z1 - 0.1, 0.8]], hole: [L.x0, L.z0, L.x1, L.z1], tile: ["#7fb6c2", "#3f7f95"] },
+    { ...S, depth: 0.9, lamps: [V(S.x1, S.y - 0.45, (S.z0 + S.z1) / 2)], foam: 1, wave: 2.2, flow: [-0.15, 0], spill: [0, PX1], tile: ["#7fb6c2", "#3f7f95"] },
+    { ...SS, depth: 0.22, lamps: [], flow: [-0.18, 0], spill: [0, TX2], wave: 0.7, tile: ["#b9dfe2", "#8fc5cf"] },
+  ];
+  const waterGeo = (s: PoolSpec) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(s.x0, -s.z0);
+    sh.lineTo(s.x1, -s.z0);
+    sh.lineTo(s.x1, -s.z1);
+    sh.lineTo(s.x0, -s.z1);
+    sh.closePath();
+    if (s.hole) {
+      const h = new THREE.Path();
+      h.moveTo(s.hole[0], -s.hole[1]);
+      h.lineTo(s.hole[0], -s.hole[3]);
+      h.lineTo(s.hole[2], -s.hole[3]);
+      h.lineTo(s.hole[2], -s.hole[1]);
+      h.closePath();
+      sh.holes.push(h);
+    }
+    return new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, s.y, 0);
+  };
+
+  // màn nước tràn: hồ trên + bể sục xuống hồ chính, hồ cạn xuống hồ trên
+  const sheets: THREE.BufferGeometry[] = [];
+  const sheet = (xf: number, z0: number, z1: number, yTop: number, yBot: number) => {
+    const w = z1 - z0, h = yTop - yBot, v0 = 0.5;
+    const nx = Math.ceil(w * 3), ny = 16;
+    const pos: number[] = [], uv: number[] = [], fall: number[] = [], idx: number[] = [];
+    for (let j = 0; j <= ny; j++) {
+      const t = j / ny;
+      const yf = t * h;
+      const tau = (Math.sqrt(v0 * v0 + 19.6 * yf) - v0) / 9.8;
+      const dx = 0.02 + v0 * Math.sqrt((2 * yf) / 9.8) * 0.9 + tau * 0.05;
+      // mép tràn: uốn cong từ mặt nước trên đỉnh tường xuống
+      const lipX = j === 0 ? 0.03 : 0;
+      for (let i = 0; i <= nx; i++) {
+        const u = (i / nx) * w;
+        pos.push(xf - dx + lipX, yTop - yf + (j === 0 ? 0.004 : 0), z0 + u);
+        uv.push(u, t);
+        fall.push(h);
+      }
+    }
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const a = j * (nx + 1) + i, b = a + nx + 1;
+        idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute("fall", new THREE.Float32BufferAttribute(fall, 1));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    sheets.push(g);
+    // giọt bắn + sương mù dọc chân màn nước
+    const xl = xf - 0.02 - v0 * Math.sqrt((2 * h) / 9.8) * 0.9;
+    for (let i = 0; i < Math.round(w * 55); i++) {
+      const vy = 0.5 + r() * 1.3;
+      parts.push({ o: V(xl - r() * 0.08, yBot + 0.01, z0 + r() * w), v: V(-0.2 - r() * 0.7, vy, (r() - 0.5) * 0.4), ph: r(), life: (2 * vy) / 9.8, kind: 0, size: 0.008 + r() * 0.012 });
+    }
+    for (let i = 0; i < Math.round(w * 9); i++)
+      parts.push({ o: V(xl - 0.1 - r() * 0.3, yBot + 0.05 + r() * 0.1, z0 + r() * w), v: V(-0.12 - r() * 0.15, 0.1 + r() * 0.12, (r() - 0.5) * 0.1), ph: r(), life: 2 + r() * 1.5, kind: 1, size: 0.3 + r() * 0.3 });
+  };
+  sheet(PX1, U.z0 + 0.05, U.z1 - 0.05, U.y, WY);
+  sheet(PX1, S.z0 + 0.05, S.z1 - 0.05, S.y, WY);
+  sheet(TX2, SS.z0 + 0.05, SS.z1 - 0.05, SS.y, U.y);
+  // bể sục: bong bóng vỡ trên mặt và hơi nóng bốc lên
+  for (let i = 0; i < 260; i++) parts.push({ o: V(S.x0 + 0.2 + r() * (S.x1 - S.x0 - 0.4), S.y + 0.005, S.z0 + 0.2 + r() * (S.z1 - S.z0 - 0.4)), v: V((r() - 0.5) * 0.05, 0, (r() - 0.5) * 0.05), ph: r(), life: 0.6 + r() * 0.8, kind: 3, size: 0.012 + r() * 0.018 });
+  for (let i = 0; i < 46; i++) parts.push({ o: V(S.x0 + 0.3 + r() * (S.x1 - S.x0 - 0.6), S.y + 0.05, S.z0 + 0.3 + r() * (S.z1 - S.z0 - 0.6)), v: V(-0.05 + (r() - 0.5) * 0.08, 0.18 + r() * 0.15, (r() - 0.5) * 0.08), ph: r(), life: 3.5 + r() * 2.5, kind: 2, size: 0.35 + r() * 0.3 });
+  // tàn lửa bay lên từ bàn lửa
+  for (let i = 0; i < 18; i++) parts.push({ o: V(LC.x - 0.2 + (r() - 0.5) * 0.8, 0.75, LC.z + (r() - 0.5) * 0.25), v: V((r() - 0.5) * 0.15, 0.5 + r() * 0.5, (r() - 0.5) * 0.15), ph: r(), life: 1 + r(), kind: 4, size: 0.012 });
+
+  const particles = new THREE.BufferGeometry();
+  particles.setAttribute("position", new THREE.Float32BufferAttribute(parts.flatMap((p) => [p.o.x, p.o.y, p.o.z]), 3));
+  particles.setAttribute("aVel", new THREE.Float32BufferAttribute(parts.flatMap((p) => [p.v.x, p.v.y, p.v.z]), 3));
+  particles.setAttribute("aInfo", new THREE.Float32BufferAttribute(parts.flatMap((p) => [p.ph, Math.max(0.12, p.life), p.kind, p.size]), 4));
+  particles.boundingSphere = new THREE.Sphere(V(PX1, 1, Zm), 40);
+
+  /* ================= nướng ánh sáng ================= */
+  const baker = new Baker(ups, occ);
+  const geos = {} as Record<BinName, THREE.BufferGeometry>;
+  for (const name of BIN_NAMES) geos[name] = await baker.finish(B[name], yieldFn);
+
+  const probe = V(PX0 + 1.8, 1.1, Zm + 3);
+  return {
+    geos,
+    glass: mergeGeometries(k.glass.map((g) => { g.deleteAttribute("color"); return g.index ? g.toNonIndexed() : g; })),
+    water: water.map((spec) => ({ spec, geo: waterGeo(spec) })),
+    sheets: mergeGeometries(sheets),
+    jets: mergeGeometries(jets),
+    flames: mergeGeometries(flames),
+    particles,
+    probe,
+    bmin: V(XL - 9, -1.6, ZA - 1),
+    bmax: V(WX + 1, 14, ZB + 1),
+    center: HOME.clone(),
+  };
+}
+

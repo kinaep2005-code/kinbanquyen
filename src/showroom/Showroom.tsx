@@ -640,7 +640,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <LedScreen texture={screen} />
       <Podium shadowKey={shadowKey} />
       <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} />
-      <Garden room={room} />
+      <Garden room={room} hold={introClock !== null} />
 
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} spot={spotOf[i]}

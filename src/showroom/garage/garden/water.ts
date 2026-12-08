@@ -1,0 +1,403 @@
+import * as THREE from "three";
+import { SUN } from "./core";
+
+/*
+ * Shader nước:
+ *  - mặt hồ: ba lớp sóng lăn tăn trôi theo dòng (ảnh độ dốc lát liền), sóng tròn lan ra nơi màn nước / tia
+ *    phun rơi xuống, bọt trắng bị đẩy ra xa chỗ rơi; phản chiếu cảnh thật quanh hồ (bản chụp cube map
+ *    chiếu theo hộp để đúng vị trí), khúc xạ xuống đáy gạch mosaic có vân sáng và đèn âm thành hồ;
+ *  - màn nước tràn: mép tràn trong như kính, rơi càng xa càng tơi thành sợi trắng, tốc độ tăng theo
+ *    trọng lực, đáy vỡ thành tia;
+ *  - tia phun vồng, ngọn lửa, hạt nước bắn / hơi sương / hơi nóng bể sục (điểm sprite).
+ */
+
+export const TIME = { value: 0 };
+/** bản chụp môi trường quanh hồ: dùng chung cho mọi shader nước */
+export const ENVU = {
+  cube: { value: null as THREE.CubeTexture | null },
+  ready: { value: 0 },
+  probe: { value: new THREE.Vector3() },
+  bmin: { value: new THREE.Vector3(-50, -1, -50) },
+  bmax: { value: new THREE.Vector3(50, 20, 50) },
+};
+
+export const NOISE_GLSL = `
+  float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+  float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= 0.5; } return s; }`;
+
+const SKY_GLSL = `
+  uniform vec3 sun;
+  vec3 skyCol(vec3 d){
+    float h = max(d.y, 0.0);
+    vec3 c = mix(vec3(0.13, 0.16, 0.29), vec3(0.05, 0.095, 0.22), smoothstep(0.0, 0.25, h));
+    c = mix(c, vec3(0.012, 0.028, 0.08), smoothstep(0.25, 0.9, h));
+    float sa = max(0.0, dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), sun));
+    c += vec3(1.0, 0.45, 0.18) * pow(sa, 6.0) * exp(-h * 8.0) * 0.9;
+    c += vec3(0.45, 0.25, 0.12) * pow(sa, 2.5) * exp(-h * 5.0) * 0.35;
+    return c;
+  }`;
+
+const ENV_GLSL = `
+  uniform samplerCube envCube; uniform float envReady; uniform vec3 probe; uniform vec3 bmin; uniform vec3 bmax;
+  vec3 envBox(vec3 P, vec3 R, float lod){
+    vec3 tA = (bmax - P) / R, tB = (bmin - P) / R;
+    vec3 tf = max(tA, tB);
+    float d = min(min(tf.x, tf.y), tf.z);
+    vec3 dir = P + R * d - probe;
+    vec3 e = textureLod(envCube, dir, lod).rgb;
+    // trước khi có bản chụp: trời + bóng đồi tối
+    vec3 f = mix(vec3(0.02, 0.03, 0.03), skyCol(R), smoothstep(0.15, 0.45, R.y));
+    return mix(f, e, envReady);
+  }`;
+
+const sunU = () => ({ value: new THREE.Vector3(SUN.x, 0, SUN.z).normalize() });
+const envUniforms = () => ({ envCube: ENVU.cube, envReady: ENVU.ready, probe: ENVU.probe, bmin: ENVU.bmin, bmax: ENVU.bmax, sun: sunU() });
+
+export const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: { sun: sunU() },
+  vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    varying vec3 vDir;
+    ${SKY_GLSL}
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main(){
+      vec3 d = normalize(vDir);
+      vec3 c = skyCol(d);
+      vec2 g = vec2(atan(d.z, d.x) * 120.0, d.y * 240.0);
+      c += vec3(step(0.9965, hash(floor(g))) * smoothstep(0.3, 0.75, d.y)) * 0.8;
+      if (d.y < 0.0) c = vec3(0.04, 0.05, 0.07);
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+
+export type PoolSpec = {
+  x0: number; x1: number; z0: number; z1: number; y: number; depth: number;
+  lamps: THREE.Vector3[];
+  /** thành hồ hở (không có tường) theo -x, +x, -z, +z */
+  open?: [boolean, boolean, boolean, boolean];
+  foam?: number;
+  wave?: number;
+  /** dòng chảy (m/s) về phía mép tràn */
+  flow?: [number, number];
+  /** mép tràn: [trục 0=x 1=z, toạ độ] — nước chảy nhanh dần khi tới gần */
+  spill?: [number, number];
+  /** chỗ màn nước rơi xuống: [x, z0, z1, độ mạnh] */
+  lines?: [number, number, number, number][];
+  /** chỗ tia phun rơi: [x, z, độ mạnh] */
+  pts?: [number, number, number][];
+  /** khoảng trống giữa hồ (hố ngồi): [x0, z0, x1, z1] */
+  hole?: [number, number, number, number];
+  /** màu gạch mosaic */
+  tile?: [string, string];
+};
+
+export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
+  const c = new THREE.Vector3((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2);
+  const lamps = Array.from({ length: 8 }, (_, i) => (s.lamps[i] ? s.lamps[i].clone().sub(c) : new THREE.Vector3()));
+  const o = s.open ?? [false, false, false, false];
+  const lines = Array.from({ length: 4 }, (_, i) => (s.lines?.[i] ? new THREE.Vector4(...s.lines[i]) : new THREE.Vector4()));
+  const pts = Array.from({ length: 6 }, (_, i) => (s.pts?.[i] ? new THREE.Vector3(...s.pts[i]) : new THREE.Vector3()));
+  const hole = s.hole ? new THREE.Vector4(s.hole[0] - c.x, s.hole[1] - c.z, s.hole[2] - c.x, s.hole[3] - c.z) : new THREE.Vector4(1, 1, 0, 0);
+  const tile = s.tile ?? ["#9fd3dc", "#5fa7bd"];
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      time: TIME, ...envUniforms(), slopes: { value: slopes },
+      hs: { value: new THREE.Vector2((s.x1 - s.x0) / 2, (s.z1 - s.z0) / 2) },
+      center: { value: c },
+      depth: { value: s.depth },
+      openS: { value: new THREE.Vector4(+o[0], +o[1], +o[2], +o[3]) },
+      lamps: { value: lamps }, nLamps: { value: s.lamps.length },
+      foam: { value: s.foam ?? 0 }, wave: { value: s.wave ?? 1 },
+      flow: { value: new THREE.Vector2(...(s.flow ?? [0, 0])) },
+      spill: { value: new THREE.Vector3(s.spill ? s.spill[0] : -1, s.spill ? s.spill[1] : 0, 0) },
+      lines: { value: lines }, nLines: { value: s.lines?.length ?? 0 },
+      pts: { value: pts }, nPts: { value: s.pts?.length ?? 0 },
+      hole: { value: hole },
+      tileA: { value: new THREE.Color(tile[0]) }, tileB: { value: new THREE.Color(tile[1]) },
+    },
+    vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `
+      uniform float time; uniform vec2 hs; uniform vec3 center; uniform float depth; uniform vec4 openS;
+      uniform vec3 lamps[8]; uniform int nLamps; uniform float foam; uniform float wave; uniform vec2 flow; uniform vec3 spill;
+      uniform vec4 lines[4]; uniform int nLines; uniform vec3 pts[6]; uniform int nPts; uniform vec4 hole;
+      uniform sampler2D slopes; uniform vec3 tileA; uniform vec3 tileB;
+      varying vec3 vW;
+      ${SKY_GLSL}
+      ${ENV_GLSL}
+      ${NOISE_GLSL}
+      vec2 sl(vec2 uv){ return texture2D(slopes, uv).xy * 2.0 - 1.0; }
+      float caustic(vec2 p){
+        float c = 0.0;
+        for (int i = 0; i < 3; i++) {
+          float fi = float(i);
+          vec2 q = p * (2.1 + fi * 1.1) + vec2(time * (0.31 + fi * 0.1), -time * (0.23 + fi * 0.13));
+          q += vec2(sin(q.y * 0.7 + time * 0.4), cos(q.x * 0.6 - time * 0.3)) * 0.6;
+          c += pow(1.0 - abs(sin(q.x + sin(q.y * 1.3 + fi))) * abs(sin(q.y + sin(q.x * 1.1 - fi))), 7.0);
+        }
+        return c / 3.0;
+      }
+      vec3 tiles(vec2 p){
+        vec2 q = p / 0.025;
+        vec2 id = floor(q), f = fract(q) - 0.5;
+        float fw = clamp(length(fwidth(q)) * 1.5, 0.0, 1.0);
+        float grout = smoothstep(0.40, 0.47, max(abs(f.x), abs(f.y))) * (1.0 - fw);
+        float n = h21(id);
+        vec3 base = mix(tileA, tileB, n * n) * (0.88 + 0.24 * h21(id + 7.0));
+        base = mix(base, (tileA + tileB) * 0.5, fw * 0.6);
+        return mix(base, vec3(0.78, 0.8, 0.78), grout * 0.8);
+      }
+      float wallT(float s, float t, float h, float openNeg, float openPos){
+        if (abs(t) < 1e-4) return 1e5;
+        if (t > 0.0) return openPos > 0.5 ? 1e5 : (h - s) / t;
+        return openNeg > 0.5 ? 1e5 : (-h - s) / t;
+      }
+      void main(){
+        vec2 P = vW.xz;
+        vec2 lp = P - center.xz;
+        // ---- sóng ----
+        float fl = length(flow);
+        vec2 drift = flow * time;
+        vec2 g = vec2(0.0);
+        g += sl((P - drift * 0.7) / 3.3 + vec2(time * 0.011, time * 0.006)) * 0.06;
+        g += sl((P - drift) / 1.31 + vec2(-time * 0.019, time * 0.015)) * 0.04;
+        g += sl((P - drift * 1.4) / 0.47 + vec2(time * 0.045, -time * 0.039)) * 0.02;
+        g *= wave;
+        float foamAmt = 0.0;
+        // gần mép tràn: nước bị kéo nhanh, mặt nước căng sọc theo dòng
+        if (spill.x > -0.5) {
+          float de = abs((spill.x < 0.5 ? P.x : P.y) - spill.y);
+          float e = exp(-de * 1.6);
+          vec2 fd = fl > 0.0 ? flow / fl : vec2(-1.0, 0.0);
+          g += sl((P - fd * time * 1.6) / vec2(0.9, 0.9) + 0.31) * 0.035 * e;
+          g += fd * sin(dot(P, fd) * 40.0 + time * 18.0) * 0.006 * e;
+        }
+        // màn nước rơi xuống: sóng tròn lan ra, mặt nước sủi, bọt trôi ra xa
+        for (int i = 0; i < 4; i++) {
+          if (i >= nLines) break;
+          vec4 L = lines[i];
+          float zc = clamp(P.y, L.y, L.z);
+          vec2 dv = vec2(P.x - L.x, P.y - zc);
+          float d = length(dv);
+          vec2 dir = d > 1e-4 ? dv / d : vec2(-1.0, 0.0);
+          float ph = d * 22.0 - time * 7.5 + vn(vec2(P.y * 2.0, time * 0.5)) * 3.0;
+          g += dir * cos(ph) * exp(-d * 1.3) * 0.05 * L.w;
+          g += (vec2(vn(P * 11.0 + time * vec2(3.1, 1.7)), vn(P * 11.0 - time * vec2(2.3, 3.3) + 5.0)) - 0.5) * 0.9 * exp(-d * 3.5) * L.w;
+          // bọt: mảng bong bóng li ti trôi ra xa, càng xa càng thưa và vỡ thành vệt
+          vec2 fp = vec2(d * 4.0 - time * 1.1, P.y * 2.2 + L.x);
+          float f = fbm(fp) * 0.55 + fbm(fp * 3.1 + vec2(-time * 1.7, 3.0)) * 0.35 + vn(P * 38.0 + time) * 0.18;
+          foamAmt += L.w * smoothstep(1.3, 0.0, d) * smoothstep(0.52 + d * 0.4, 0.92, f + exp(-d * 7.0) * 0.55);
+        }
+        for (int i = 0; i < 6; i++) {
+          if (i >= nPts) break;
+          vec3 J = pts[i];
+          vec2 dv = P - J.xy;
+          float d = length(dv);
+          vec2 dir = d > 1e-4 ? dv / d : vec2(1.0, 0.0);
+          g += dir * cos(d * 30.0 - time * 10.0) * exp(-d * 2.6) * 0.06 * J.z;
+          g += (vec2(vn(P * 14.0 + time * 4.0), vn(P * 14.0 - time * 3.6 + 9.0)) - 0.5) * 0.9 * exp(-d * 7.0) * J.z;
+          float f = fbm(dv * 9.0 + vec2(time * 1.3, -time * 1.1)) * 0.6 + vn(dv * 40.0 - time * 3.0) * 0.4;
+          foamAmt += J.z * smoothstep(0.42, 0.0, d) * smoothstep(0.4 + d * 1.4, 0.92, f + exp(-d * 14.0) * 0.6);
+        }
+        if (foam > 0.0) {
+          g += (vec2(vn(lp * 6.0 + time * 2.2), vn(lp * 6.0 - time * 2.6 + 7.0)) - 0.5) * 0.18 * foam;
+          g += (vec2(vn(lp * 17.0 - time * 3.1), vn(lp * 17.0 + time * 2.7 + 3.0)) - 0.5) * 0.12 * foam;
+          float f = fbm(lp * 2.6 + vec2(time * 0.7, -time * 0.55)) * 0.6 + fbm(lp * 7.0 - time * 1.6) * 0.5;
+          foamAmt += smoothstep(0.55, 0.88, f) * foam;
+        }
+        foamAmt = clamp(foamAmt, 0.0, 1.0);
+        vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+        vec3 V = normalize(vW - cameraPosition);
+        float cosV = max(dot(-V, N), 0.0);
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        vec3 R = reflect(V, N);
+        R.y = max(R.y, 0.015);
+        vec3 refl = envBox(vW, R, 0.35 + foamAmt * 0.6);
+        // ---- khúc xạ xuống đáy ----
+        vec3 T = refract(V, N, 0.75);
+        vec3 S = vec3(lp.x, 0.0, lp.y);
+        float tF = depth / max(-T.y, 0.02);
+        float tX = wallT(S.x, T.x, hs.x, openS.x, openS.y);
+        float tZ = wallT(S.z, T.z, hs.y, openS.z, openS.w);
+        float t = min(tF, min(tX, tZ));
+        // hố ngồi giữa hồ: tia chạm thành đá tối
+        float tH = 1e5;
+        if (hole.x < hole.z) {
+          vec2 inv = 1.0 / (T.xz + vec2(1e-5));
+          vec2 ta = (hole.xy - S.xz) * inv, tb = (hole.zw - S.xz) * inv;
+          vec2 tn = min(ta, tb), tx = max(ta, tb);
+          float t0 = max(tn.x, tn.y), t1 = min(tx.x, tx.y);
+          if (t0 > 0.0 && t0 < t1) tH = t0;
+        }
+        vec3 H = S + T * min(t, tH);
+        float wall = t < tF ? 1.0 : 0.0;
+        vec2 tc = wall > 0.5 ? (tX < tZ ? vec2(H.z, H.y) : vec2(H.x, H.y)) : H.xz;
+        vec3 bottom = tiles(tc + center.xz) * (1.0 - wall * 0.08);
+        if (tH < t) { bottom = vec3(0.07, 0.07, 0.08); t = tH; wall = 1.0; }
+        float lk = 0.0, glow = 0.0;
+        for (int i = 0; i < 8; i++) {
+          if (i >= nLamps) break;
+          float d = distance(H, lamps[i]);
+          lk += 1.0 / (1.0 + d * d * 1.2);
+          glow += smoothstep(0.14, 0.035, d) * wall;
+        }
+        float amb = 0.1;
+        vec3 lit = bottom * (amb + 0.85 * lk) * vec3(0.6, 0.92, 1.0);
+        float ca = caustic(H.xz + center.xz + H.y * 0.5);
+        lit += vec3(0.55, 0.9, 0.95) * ca * 0.22 * (0.25 + lk) * (1.0 - wall * 0.5);
+        lit += vec3(0.85, 1.0, 1.0) * glow * 3.0;
+        vec3 absorb = exp(-t * vec3(0.95, 0.3, 0.2));
+        vec3 scatter = vec3(0.015, 0.11, 0.15) * (0.25 + lk * 0.9);
+        lit = lit * absorb + scatter * (1.0 - absorb);
+        vec3 col = mix(lit, refl, fres);
+        // bọt trắng: sáng theo đèn hồ
+        vec3 foamCol = vec3(0.7, 0.8, 0.84) * (0.42 + 0.55 * min(lk, 1.5)) + refl * 0.25;
+        col = mix(col, foamCol, foamAmt * 0.8);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+}
+
+/** màn nước tràn: attribute fall = chiều cao rơi (m), uv.x = mét theo bề rộng, uv.y = 0 mép trên → 1 chân */
+export const sheetMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: { time: TIME, ...envUniforms() },
+  vertexShader: `
+    attribute float fall;
+    varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying float vFall;
+    void main(){
+      vUv = uv; vFall = fall;
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: `
+    uniform float time;
+    varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying float vFall;
+    ${SKY_GLSL}
+    ${ENV_GLSL}
+    ${NOISE_GLSL}
+    void main(){
+      float y = vUv.y * vFall;
+      float v0 = 0.5;
+      float vel = sqrt(v0 * v0 + 19.6 * y);
+      float tau = (vel - v0) / 9.8; // thời gian đã rơi (s): vân trôi đúng tốc độ rơi
+      float u = vUv.x;
+      float q = tau - time * 0.5;
+      // vân kéo dài theo chiều rơi: sợi nước mảnh, dài
+      float n1 = fbm(vec2(u * 13.0, q * 3.2));
+      float n2 = vn(vec2(u * 44.0, q * 7.0));
+      float n3 = vn(vec2(u * 120.0, q * 16.0));
+      float aer = smoothstep(0.04, 0.75, y);
+      float streak = smoothstep(0.7 - aer * 0.45, 1.0, n1 * 0.6 + n2 * 0.35 + n3 * 0.2);
+      // mặt nước gợn: lệch pháp tuyến theo nhiễu
+      vec3 N = normalize(vN + vec3(0.0, (n2 - 0.5) * 0.25, (n3 - 0.5) * 0.35) * (0.3 + aer));
+      vec3 V = normalize(vW - cameraPosition);
+      if (dot(N, V) > 0.0) N = -N;
+      float fres = 0.04 + 0.96 * pow(1.0 - abs(dot(V, N)), 5.0);
+      vec3 R = reflect(V, N);
+      vec3 refl = envBox(vW, R, 0.6);
+      float lip = 1.0 - smoothstep(0.0, 0.06, y);
+      vec3 white = vec3(0.6, 0.72, 0.78) * (0.28 + 0.45 * vUv.y);
+      vec3 col = refl * fres * 1.3 + white * streak * (0.4 + 0.8 * aer);
+      // thân màn nước trong: thấy đá đen phía sau, sáng loáng theo góc nhìn; phần tơi trắng đục dần
+      float a = 0.06 + fres * 0.6 + streak * (0.2 + 0.65 * aer) + lip * 0.3;
+      // chân màn nước vỡ thành tia
+      float brk = smoothstep(0.82, 1.0, vUv.y);
+      a *= 1.0 - brk * smoothstep(0.3, 0.75, n2);
+      gl_FragColor = vec4(col, clamp(a, 0.0, 0.92));
+    }`,
+});
+
+/** tia nước của vòi phun: liền mạch lúc đầu, rơi gần mặt nước thì vỡ thành giọt */
+export const jetMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { time: TIME, ...envUniforms() },
+  vertexShader: `varying vec2 vUv; varying vec3 vW; varying vec3 vN;
+    void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `
+    uniform float time; varying vec2 vUv; varying vec3 vW; varying vec3 vN;
+    ${SKY_GLSL}
+    ${ENV_GLSL}
+    ${NOISE_GLSL}
+    void main(){
+      float s = vUv.x;
+      vec3 V = normalize(vW - cameraPosition);
+      vec3 N = normalize(vN);
+      float fres = 0.1 + 0.9 * pow(1.0 - abs(dot(V, N)), 3.0);
+      vec3 refl = envBox(vW, reflect(V, N), 0.5);
+      float n = vn(vec2(s * 60.0 - time * 22.0, vUv.y * 4.0));
+      float brk = smoothstep(0.35, 0.95, s);
+      float a = (0.25 + 0.6 * fres) * mix(1.0, smoothstep(0.45, 0.7, n), brk) * smoothstep(0.0, 0.04, s);
+      vec3 col = refl * fres * 1.4 + vec3(0.55, 0.7, 0.78) * (0.25 + 0.4 * n) * (0.4 + brk);
+      gl_FragColor = vec4(col, a);
+    }`,
+});
+
+/** ngọn lửa bàn lửa: dải sáng cam vàng uốn lượn, cộng sáng để có quầng */
+export const flameMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+  uniforms: { time: TIME },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform float time; varying vec2 vUv;
+    ${NOISE_GLSL}
+    void main(){
+      float n = vn(vec2(vUv.x * 9.0, vUv.y * 3.0 - time * 3.2)) - 0.5;
+      float m = vn(vec2(vUv.x * 23.0, vUv.y * 5.0 - time * 5.0)) - 0.5;
+      float tongues = 0.55 + 0.45 * sin(vUv.x * 40.0 + n * 6.0);
+      float h = smoothstep(1.0, 0.0, vUv.y + n * 0.35 + m * 0.2 + (1.0 - tongues) * 0.4);
+      float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+      float k = h * edge;
+      vec3 c = mix(vec3(2.6, 0.7, 0.12), vec3(3.4, 2.2, 0.8), smoothstep(0.3, 1.0, k)) * k;
+      c += vec3(0.15, 0.3, 0.9) * smoothstep(0.25, 0.0, vUv.y) * edge * 0.6;
+      gl_FragColor = vec4(c, k);
+    }`,
+});
+
+/*
+ * Hạt: kind 0 giọt nước bắn (rơi tự do), 1 sương mịn (lơ lửng, lan rộng), 2 hơi nóng bể sục (bốc lên),
+ * 3 bong bóng vỡ trên mặt bể sục. Mọi chuyển động tính trong shader theo thời gian, không tốn CPU.
+ */
+export const particleMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { time: TIME, pxH: { value: 800 } },
+  vertexShader: `
+    attribute vec3 aVel; attribute vec4 aInfo;
+    uniform float time; uniform float pxH;
+    varying float vA; varying float vK;
+    void main(){
+      float life = aInfo.y, k = aInfo.z;
+      float t = fract(time / life + aInfo.x) * life;
+      float u = t / life;
+      vec3 p = position + aVel * t;
+      float g = k < 0.5 ? 9.8 : (k < 1.5 ? 0.25 : (k < 2.5 ? -0.12 : (k < 3.5 ? 0.0 : -0.4)));
+      p.y -= 0.5 * g * t * t;
+      float size = aInfo.w * (k < 0.5 ? 1.0 : (k < 2.5 ? 1.0 + u * 2.2 : 0.6 + u * 0.8));
+      vA = k < 0.5 ? (1.0 - u * u) : (k > 3.5 ? (1.0 - u) : sin(u * 3.14159));
+      vK = k;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float px = size * pxH * projectionMatrix[1][1] * 0.5 / max(-mv.z, 0.1);
+      // hạt quá nhỏ: giữ 1.5 px nhưng mờ đi theo tỉ lệ để không nhấp nháy
+      vA *= min(1.0, px / 1.5);
+      gl_PointSize = max(px, 1.5);
+    }`,
+  fragmentShader: `
+    varying float vA; varying float vK;
+    void main(){
+      vec2 c = gl_PointCoord - 0.5;
+      float d = length(c) * 2.0;
+      if (d > 1.0) discard;
+      vec3 col; float a;
+      if (vK < 0.5) { a = (1.0 - d * d) * 0.85; col = vec3(0.7, 0.85, 0.92) * (0.7 + 0.6 * (1.0 - d)); }
+      else if (vK < 1.5) { a = pow(1.0 - d, 2.0) * 0.12; col = vec3(0.5, 0.62, 0.68); }
+      else if (vK < 2.5) { a = pow(1.0 - d, 2.0) * 0.06; col = vec3(0.55, 0.58, 0.6); }
+      else if (vK < 3.5) { a = smoothstep(0.5, 0.85, d) * (1.0 - d) * 1.4; col = vec3(0.8, 0.92, 0.96); }
+      else { a = (1.0 - d); col = vec3(4.0, 1.6, 0.4); }
+      gl_FragColor = vec4(col, a * vA);
+    }`,
+});
