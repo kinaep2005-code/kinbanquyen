@@ -563,7 +563,15 @@ function normalize(src: THREE.Object3D, flip: boolean) {
 
 /** Lớp sáng phủ trên đèn của một xe trưng bày. */
 export type LightOverlay = { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; kind: "head" | "tail" };
-export type CarInfo = { size: THREE.Vector3; lights: LightSpots; glow: GlowMat[]; overlays: LightOverlay[] };
+/** albedo: độ sáng màu sơn thân xe sau khi đã hạ về mức sơn thật (tuyến tính 0..PAINT_CAP) */
+export type CarInfo = { size: THREE.Vector3; lights: LightSpots; glow: GlowMat[]; overlays: LightOverlay[]; albedo: number };
+
+/**
+ * Độ sáng màu sơn tối đa (tuyến tính). Texture xe trắng thường trắng tinh (~0.75), sáng hơn sơn trắng thật,
+ * nên dưới dàn đèn showroom thân xe cháy thành một mảng trắng bệt. Hạ màu gốc xuống mức này chỉ làm dịu
+ * độ trắng của sơn về mức sơn thật; hình dáng, vệt phản chiếu và độ bóng vẫn giữ.
+ */
+export const PAINT_CAP = 0.34;
 
 /**
  * Bản sao của mẫu xe đã chuẩn hóa cho một bục trưng bày. Hình học và ảnh dùng chung (nhẹ), vật liệu
@@ -571,6 +579,8 @@ export type CarInfo = { size: THREE.Vector3; lights: LightSpots; glow: GlowMat[]
  */
 function instance(template: THREE.Object3D) {
   const o = template.clone(true);
+  const albedo: number = template.userData.albedo ?? 0;
+  const paint = albedo > PAINT_CAP ? PAINT_CAP / albedo : 1;
   const copies = new Map<THREE.Material, THREE.Material>();
   const glow: GlowMat[] = [];
   const overlays: LightOverlay[] = [];
@@ -590,13 +600,17 @@ function instance(template: THREE.Object3D) {
       let c = copies.get(mat);
       if (!c) {
         copies.set(mat, (c = mat.clone()));
+        // cả vật liệu "kim loại": nhiều mẫu xe để sơn trắng metalness 0,6–1, màu trắng thành độ phản chiếu
+        // gần 100% như crôm trắng — sơn/crôm thật chỉ phản chiếu khoảng một nửa
+        const sm = c as THREE.MeshStandardMaterial;
+        if (paint < 1 && sm.color) sm.color.multiplyScalar(paint);
         if (mat.userData.glowBase) glow.push({ mat: c as THREE.MeshStandardMaterial, base: mat.userData.glowBase });
       }
       return c;
     };
     m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
   });
-  const info: CarInfo = { size: template.userData.size, lights: template.userData.lights, glow, overlays };
+  const info: CarInfo = { size: template.userData.size, lights: template.userData.lights, glow, overlays, albedo: Math.min(albedo || 0.2, PAINT_CAP) };
   return { o, info };
 }
 
@@ -643,6 +657,69 @@ function getTemplate(path: string, flip: boolean, prio: number) {
   return p;
 }
 
+/**
+ * Đo độ sáng màu xe như mắt nhìn thấy: vẽ xe (chỉ màu gốc, không ánh sáng) từ vài góc vào một ảnh nhỏ
+ * rồi lấy trung bình. Chỉ tính mặt nhìn thấy được từ ngoài, nên nội thất tối hay chi tiết khuất không làm lệch.
+ */
+function measureAlbedo(gl: THREE.WebGLRenderer, template: THREE.Object3D) {
+  if (typeof template.userData.albedo === "number") return;
+  const N = 48;
+  const rt = new THREE.WebGLRenderTarget(N, N);
+  const scene = new THREE.Scene();
+  const o = template.clone(true);
+  const made: THREE.Material[] = [];
+  const hidden = new THREE.MeshBasicMaterial({ visible: false });
+  made.push(hidden);
+  o.traverse((x) => {
+    const m = x as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (m.userData.lightOverlay) return void (m.visible = false);
+    const conv = (mat: THREE.Material) => {
+      const s = mat as THREE.MeshPhysicalMaterial;
+      if (!s || (s.transparent && s.opacity < 0.7) || (s.transmission ?? 0) > 0.3) return hidden;
+      const b = new THREE.MeshBasicMaterial({ color: s.color ?? 0xffffff, map: s.map ?? null, side: s.side, alphaTest: s.alphaTest || 0 });
+      made.push(b);
+      return b;
+    };
+    m.material = Array.isArray(m.material) ? m.material.map(conv) : conv(m.material);
+  });
+  scene.add(o);
+  const size = (template.userData.size as THREE.Vector3) ?? new THREE.Vector3(4.5, 1.3, 1.9);
+  const c = new THREE.Vector3(0, size.y / 2, 0);
+  const cam = new THREE.PerspectiveCamera(26, 1, 0.5, 60);
+  const prevTarget = gl.getRenderTarget();
+  const prevClear = gl.getClearColor(new THREE.Color());
+  const prevAlpha = gl.getClearAlpha();
+  const buf = new Uint8Array(N * N * 4);
+  const lum: number[] = [];
+  try {
+    gl.setClearColor(0x000000, 0);
+    for (const d of [[0.7, 0.55, 1], [-0.7, 0.55, -1], [0.05, 1, 0.02], [1, 0.25, 0.1], [0, 0.3, 1]]) {
+      cam.position.copy(c).addScaledVector(new THREE.Vector3(...d).normalize(), 14);
+      cam.lookAt(c);
+      gl.setRenderTarget(rt);
+      gl.clear();
+      gl.render(scene, cam);
+      gl.readRenderTargetPixels(rt, 0, 0, N, N, buf);
+      for (let i = 0; i < buf.length; i += 4) {
+        if (buf[i + 3] < 128) continue;
+        lum.push((0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]) / 255);
+      }
+    }
+  } catch {
+    /* không đo được: dùng mức trung bình */
+  } finally {
+    gl.setRenderTarget(prevTarget);
+    gl.setClearColor(prevClear, prevAlpha);
+    rt.dispose();
+    for (const m of made) m.dispose();
+  }
+  // lấy mức sáng của phần lớn thân xe (bách phân vị 75), không lấy trung bình: lốp, cánh gió, khung đen
+  // không được kéo xe trắng thành "xám" mà đèn vẫn rọi mạnh
+  lum.sort((x, y) => x - y);
+  template.userData.albedo = lum.length > 200 ? lum[Math.floor(lum.length * 0.75)] : 0.3;
+}
+
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /**
@@ -685,6 +762,7 @@ export function ModelCar({ path, flip, fallbackColor, onSize, priority = 0 }: {
     getTemplate(path, flip, priority)
       .then(async (t) => {
         if (!alive) return;
+        measureAlbedo(gl, t);
         const { o, info } = instance(t);
         // biên dịch shader trước khi đưa lên cảnh (không chặn khung hình), tránh giật khi xe hiện ra
         try {

@@ -113,6 +113,12 @@ export function Ceiling({ room }: { room: Room }) {
 const DISC_EDGE = 4.75; // trong bán kính này đèn treo dưới đĩa trần
 const SPOT_TOTAL = 9; // tổng độ rọi dồn lên xe đang được chiếu
 
+/**
+ * Độ rọi theo màu xe, như thợ chụp ảnh xe hạ đèn khi chụp xe trắng: xe tối giữ đủ đèn (nhìn xe tối chủ yếu
+ * qua phản chiếu), xe sơn sáng tự dịu lại để mặt trước không cháy trắng. albedo: độ sáng màu sơn 0..1.
+ */
+export const spotGainOf = (albedo: number) => THREE.MathUtils.clamp(0.15 / Math.max(albedo, 0.01), 0.4, 1);
+
 type Fixture = { pos: THREE.Vector3 };
 
 /** vị trí đèn: 4 cái dưới đĩa trần quanh bục giữa, mỗi hàng xe hai bên thêm 2 cái (tối đa 12) */
@@ -135,7 +141,7 @@ function fixturesOf(spots: Spot[]): Fixture[] {
 /** đèn gần xe sáng nhiều, đèn xa chỉ hắt nhẹ (đỡ chiếu vạt qua xe khác trên đường đi) */
 const weightOf = (f: Fixture, aim: THREE.Vector3) => 1 / (1 + (Math.hypot(f.pos.x - aim.x, f.pos.z - aim.z) / 6.5) ** 4);
 
-function TrackLight({ f, aim, all, full }: { f: Fixture; aim: THREE.Vector3; all: Fixture[]; full: boolean }) {
+function TrackLight({ f, aim, all, full, gain }: { f: Fixture; aim: THREE.Vector3; all: Fixture[]; full: boolean; gain: { k: number } }) {
   const yoke = useRef<THREE.Group>(null!);
   const can = useRef<THREE.Group>(null!);
   const light = useRef<THREE.SpotLight>(null!);
@@ -150,10 +156,11 @@ function TrackLight({ f, aim, all, full }: { f: Fixture; aim: THREE.Vector3; all
     // đích của đèn không nằm trong cảnh nên toạ độ của nó chính là toạ độ thế giới
     L.target.position.copy(aim);
     L.target.updateMatrixWorld();
-    L.angle = THREE.MathUtils.clamp(Math.atan(2.9 / d.length()), 0.1, 0.55);
+    // chùm rộng, mép mềm: ánh sáng phủ đều cả thân xe thay vì một vệt chói giữa nắp ca-pô
+    L.angle = THREE.MathUtils.clamp(Math.atan(3.4 / d.length()), 0.12, 0.62);
     let sum = 0;
     for (const o of all) sum += weightOf(o, aim);
-    L.intensity = ((SPOT_TOTAL * weightOf(f, aim)) / sum) * (full ? 1 : dimState.k);
+    L.intensity = ((SPOT_TOTAL * weightOf(f, aim)) / sum) * (full ? 1 : dimState.k) * gain.k;
   });
   return (
     <group position={f.pos}>
@@ -171,7 +178,7 @@ function TrackLight({ f, aim, all, full }: { f: Fixture; aim: THREE.Vector3; all
           <mesh position-y={-0.121} rotation-x={Math.PI / 2} material={lens}><circleGeometry args={[0.068, 28]} /></mesh>
         </group>
       </group>
-      <spotLight ref={light} position-y={-0.32} penumbra={0.6} decay={0} distance={0} color="#fff6ea" />
+      <spotLight ref={light} position-y={-0.32} penumbra={1} decay={0} distance={0} color="#fff6ea" />
     </group>
   );
 }
@@ -180,8 +187,10 @@ function TrackLight({ f, aim, all, full }: { f: Fixture; aim: THREE.Vector3; all
  * Dàn đèn trần bám theo xe: `target` là xe cần chiếu, điểm rọi trượt mượt từ xe này sang xe kia.
  * `full`: lúc bấm CHƠI phòng tối bớt nhưng dàn đèn vẫn rọi đủ sáng vào xe đang khởi động.
  */
-export function TrackingSpots({ spots, target, full = false }: { spots: Spot[]; target: Spot; full?: boolean }) {
+export function TrackingSpots({ spots, target, full = false, gain = 1 }: { spots: Spot[]; target: Spot; full?: boolean; gain?: number }) {
   const fixtures = useMemo(() => fixturesOf(spots), [spots]);
+  // độ rọi chuyển mượt cùng lúc với điểm rọi trượt sang xe khác
+  const g = useMemo(() => ({ k: gain }), []); // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const aim = useMemo(() => new THREE.Vector3(target.x, 0.55, target.z), []);
   useFrame((_, dt) => {
@@ -189,10 +198,11 @@ export function TrackingSpots({ spots, target, full = false }: { spots: Spot[]; 
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * 4.5);
     aim.x += (s.x - aim.x) * k;
     aim.z += (s.z - aim.z) * k;
+    g.k += (gain - g.k) * k;
   });
   return (
     <>
-      {fixtures.map((f, i) => <TrackLight key={i} f={f} aim={aim} all={fixtures} full={full} />)}
+      {fixtures.map((f, i) => <TrackLight key={i} f={f} aim={aim} all={fixtures} full={full} gain={g} />)}
     </>
   );
 }

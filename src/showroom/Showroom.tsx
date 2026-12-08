@@ -4,7 +4,7 @@ import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
 import { Bloom, EffectComposer, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { Car, defaultCarColor } from "./Car";
-import { ModelCar, type CarInfo } from "./ModelCar";
+import { ModelCar, PAINT_CAP, type CarInfo } from "./ModelCar";
 import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
 import { GarageDoor, INTRO, introLights, introRoom } from "./Intro";
 import { carSound, sfx } from "../lib/sfx";
@@ -13,7 +13,7 @@ import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture, loadBackdropTexture } from "../library/covers";
 import { applyDim, room as roomLight } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
-import { Ceiling, Floor, Glazing, LedScreen, Plinth, Podium, SolidWalls, TrackingSpots, downlights, screenTexture } from "./garage/Interior";
+import { Ceiling, Floor, Glazing, LedScreen, Plinth, Podium, SolidWalls, TrackingSpots, downlights, screenTexture, spotGainOf } from "./garage/Interior";
 import { Garden } from "./garage/Garden";
 
 export type Entry = LibraryItem | "add";
@@ -147,9 +147,17 @@ type SlotProps = {
   intro: IntroClock;
   onReady?: () => void;
   onLoaded: () => void;
+  /** báo độ sáng màu sơn xe (dàn đèn trần dịu lại với xe sơn sáng) */
+  onAlbedo: (v: number) => void;
 };
 
-function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onPick, onActivate, launchAt, intro, onReady, onLoaded }: SlotProps) {
+/** độ sáng tuyến tính màu sơn xe tự dựng, cũng hạ về mức sơn thật như mẫu xe nhập */
+const paintAlbedo = (color: string) => {
+  const c = new THREE.Color(color);
+  return Math.min(PAINT_CAP, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+};
+
+function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onPick, onActivate, launchAt, intro, onReady, onLoaded, onAlbedo }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const body = useRef<THREE.Group>(null!);
   const appear = useRef(0);
@@ -168,6 +176,8 @@ function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [car]);
   const color = isAdd ? "#000" : entry.color ?? defaultCarColor(entry.id + entry.name);
+  const albedo = isAdd ? 0.1 : car && carInfo ? carInfo.albedo : paintAlbedo(color);
+  useEffect(() => onAlbedo(albedo), [albedo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useFrame((_, dt) => {
     if (appear.current < 1) {
@@ -301,6 +311,9 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const litIndex = launchIndex >= 0 ? launchIndex : hover ?? sticky;
   useEffect(() => void (launchIndex >= 0 && setSticky(launchIndex)), [launchIndex]);
   const litSpot = spotOf[litIndex] ?? spots[0];
+  const [albedos, setAlbedos] = useState<Record<string, number>>({});
+  const keyOf = (e: Entry | undefined) => (e === undefined ? "" : e === "add" ? "add" : e.id);
+  const litGain = spotGainOf(albedos[keyOf(entries[litIndex])] ?? 0.15);
 
   // ---- camera ----
   // dời khung hình sang trái một chút: xe đứng lệch phải, cân với bảng tên game ở góc trái dưới
@@ -624,7 +637,12 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <Environment resolution={256} frames={1} environmentIntensity={ENV_NORMAL} key={layoutKey}>
         {dl.map(([x, z], i) => <Lightformer key={i} form="circle" intensity={6} position={[x, CEIL, z]} rotation-x={Math.PI / 2} scale={0.3} />)}
         <Lightformer form="ring" intensity={4} position={[0, CEIL - 0.1, 0]} rotation-x={Math.PI / 2} scale={9.5} />
-        <Lightformer form="rect" intensity={0.9} position={[0, CEIL + 0.01, midZ]} rotation-x={Math.PI / 2} scale={[22, room.z1 - room.z0, 1]} color="#ece9e3" />
+        {/* trần tối + các dải đèn dài kiểu studio chụp xe: phản chiếu trên thân xe thành những vệt sáng chạy dọc
+            (nổi đường gân, mặt sơn bóng), thay cho cả một mặt trần phát sáng đều làm xe sáng màu cháy trắng */}
+        <Lightformer form="rect" intensity={0.22} position={[0, CEIL + 0.01, midZ]} rotation-x={Math.PI / 2} scale={[22, room.z1 - room.z0, 1]} color="#ece9e3" />
+        {[-7.5, -4.5, -1.5, 1.5, 4.5, 7.5].map((x) => (
+          <Lightformer key={x} form="rect" intensity={2.4} position={[x, CEIL - 0.02, midZ]} rotation-x={Math.PI / 2} scale={[0.45, room.z1 - room.z0 - 2, 1]} color="#f4f1ea" />
+        ))}
         <Lightformer form="rect" intensity={1.2} color="#d9dce6" position={[0, 2, room.z0 + 0.5]} scale={[9, 3.2, 1]} />
         <Lightformer form="rect" intensity={1.1} color="#7d8fc0" position={[room.x1 + 3, 2, midZ]} rotation-y={-Math.PI / 2} scale={[room.z1 - room.z0, 3.6, 1]} />
         <Lightformer form="rect" intensity={0.9} color="#e8a878" position={[room.x1 + 3, 0.9, room.z0 + 4]} rotation-y={-Math.PI / 2} scale={[8, 1.2, 1]} />
@@ -639,7 +657,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <Glazing room={room} />
       <LedScreen texture={screen} />
       <Podium shadowKey={shadowKey} />
-      <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} />
+      <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} gain={litGain} />
       <Garden room={room} hold={introClock !== null} />
 
       {entries.map((e, i) => (
@@ -647,7 +665,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
           selected={i === selected} hovered={i === hover} lit={i === litIndex} priority={Math.abs(i - selected)}
           onHover={(on) => hoverSlot(i, on)} onPick={() => pick(i)} onActivate={() => onActivate(i)}
           launchAt={i === launchIndex && launch ? launch.at : null} intro={i === selected ? introClock : null}
-          onReady={i === selected ? markReady : undefined} onLoaded={bump} />
+          onReady={i === selected ? markReady : undefined} onLoaded={bump}
+          onAlbedo={(v) => setAlbedos((a) => (a[keyOf(e)] === v ? a : { ...a, [keyOf(e)]: v }))} />
       ))}
       <ContactShadows key={shadowKey} position={[0, 0.06, midZ]} scale={[22, room.z1 - room.z0]} resolution={1024} blur={2.4} opacity={0.85} far={1.4} frames={1} />
 
@@ -658,7 +677,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       )}
 
       <EffectComposer multisampling={4}>
-        <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.75} radius={0.7} />
+        {/* ngưỡng trên mức sơn xe được rọi: chỉ đèn (vật phát sáng) mới loè, thân xe trắng không bị quầng sáng */}
+        <Bloom mipmapBlur luminanceThreshold={1.4} luminanceSmoothing={0.3} intensity={0.75} radius={0.7} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       </EffectComposer>
     </>
