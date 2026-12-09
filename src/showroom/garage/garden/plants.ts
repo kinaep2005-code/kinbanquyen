@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { V, rng, tube, ribbon, worldUV } from "./core";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { V, fbm, hash2, rng, tube, ribbon, worldUV } from "./core";
 import type { BinName, Kit } from "./kit";
 
 /*
@@ -166,7 +166,10 @@ export function shrub(k: Kit, x: number, y: number, z: number, rad: number) {
   const r = k.r;
   const kinds: [BinName, string[]][] = [["shrubA", ["#7d955c", "#6c8a52", "#5f7d4c"]], ["shrubB", ["#8f9a66", "#94a07c", "#a5a77e"]], ["shrubC", ["#56733f", "#4b6a3a", "#68844c"]]];
   const [bin, cols] = kinds[Math.floor(r() * 3)];
-  cluster(k, bin, V(x, y + rad * 0.55, z), [rad, rad * 0.75, rad], Math.round(14 + rad * 18), 0.75 + rad * 0.3, cols[Math.floor(r() * cols.length)], false, Math.floor(r() * 1e5));
+  // dáng bụi khác nhau theo chỗ mọc: có bụi xoà thấp, có bụi tròn cao (không lấy thêm số ngẫu nhiên chung
+  // để vị trí các cây khác không bị xáo)
+  const hs = 0.45 + 0.55 * hash2(x * 3.1, z * 1.7), ws = 0.85 + 0.4 * hash2(z * 2.3, x * 0.9);
+  cluster(k, bin, V(x, y + rad * 0.55 * hs + rad * 0.12, z), [rad * ws, rad * 0.75 * hs, rad / ws], Math.round(14 + rad * 18), 0.75 + rad * 0.3, cols[Math.floor(r() * cols.length)], false, Math.floor(r() * 1e5));
 }
 
 /** lá cau dạng lông chim: dải lá cong rủ */
@@ -210,4 +213,55 @@ export function fanPalm(k: Kit, x: number, y: number, z: number, H: number, seed
     parts.push(frondGeo(top, az, e0, 1.9 + r() * 0.4, 0.55, 0.35));
   }
   k.B.frond.add(mergeGeometries(parts), "#6f8a48", { seed, jitter: 0.15, ray: false, dirK: 0.3 });
+}
+
+/**
+ * Tảng đá tự nhiên: khối cầu méo theo nhiễu, bị cắt vài mặt phẳng như đá nứt vỡ (cạnh góc, mặt phẳng lớn),
+ * dẹt, vùi một phần xuống đất. Mặt trên bám rêu / địa y, chân đá tối và dính đất.
+ */
+export function boulder(k: Kit, x: number, y: number, z: number, s: number, seed: number, bin: BinName = "granite", col = "#9a9486") {
+  const r = rng(seed);
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, s > 0.6 ? 3 : 2));
+  const p = g.getAttribute("position");
+  const sx = 0.85 + r() * 0.55, sy = 0.5 + r() * 0.35, sz = 0.75 + r() * 0.5;
+  const off = r() * 100;
+  const cuts = Array.from({ length: 3 + Math.floor(r() * 3) }, () => ({ n: V(r() - 0.5, (r() - 0.3) * 0.8, r() - 0.5).normalize(), c: 0.55 + r() * 0.3 }));
+  const v = V();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const n = fbm(v.x * 1.6 + off, v.y * 1.6 + v.z * 0.8) * 0.6 + fbm(v.z * 3.5 + off, v.y * 3.5 - v.x) * 0.4;
+    v.multiplyScalar(1 + (n - 0.5) * 0.5);
+    for (const q of cuts) {
+      const d = v.dot(q.n);
+      if (d > q.c) v.addScaledVector(q.n, -(d - q.c) * 0.92);
+    }
+    p.setXYZ(i, v.x * sx * s, v.y * sy * s, v.z * sz * s);
+  }
+  g.rotateY(r() * Math.PI * 2).rotateZ((r() - 0.5) * 0.3).translate(x, y, z);
+  g.computeVertexNormals();
+  worldUV(g);
+  const moss = new THREE.Color("#6f7552"), lichen = new THREE.Color("#b8b39c"), dirt = new THREE.Color("#5b4d3e");
+  k.B[bin].add(g, col, {
+    vary: 0.1, seed, ray: false, dirK: 0.8, ao: [y - s * 0.15, s * 0.6],
+    tint: (q, c) => {
+      const t = (q.y - y) / (s * sy);
+      c.lerp(moss, THREE.MathUtils.smoothstep(t, 0.15, 0.75) * 0.35 * THREE.MathUtils.smoothstep(fbm(q.x * 2 + off, q.z * 2), 0.35, 0.65));
+      c.lerp(lichen, THREE.MathUtils.smoothstep(fbm(q.x * 6 - off, q.z * 6 + q.y * 3), 0.62, 0.8) * 0.45);
+      c.lerp(dirt, (1 - THREE.MathUtils.smoothstep(t, -0.25, 0.1)) * 0.55);
+    },
+  });
+}
+
+/** bách tùng (cypress Ý): thân ngắn, tán thon nhọn như ngọn nến, rộng nhất ở một phần ba dưới */
+export function cypress(k: Kit, x: number, y: number, z: number, H: number, seed: number) {
+  const r = rng(seed);
+  k.B.oliveBark.add(worldUV(new THREE.CylinderGeometry(0.09, 0.16, H * 0.3, 8).translate(x, y + H * 0.15, z)), "#6b5a48", { ray: false, ao: [y, 0.8] });
+  const segs = Math.round(H / 0.55);
+  const lean = V(r() - 0.5, 0, r() - 0.5).multiplyScalar(0.25);
+  for (let i = 0; i < segs; i++) {
+    const t = (i + 0.5) / segs;
+    const w = H * 0.1 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.88 + 0.1)), 0.75) * (1 - t * 0.3) * (0.9 + r() * 0.2);
+    const cy = y + H * (0.06 + 0.92 * t);
+    cluster(k, "shrubC", V(x + lean.x * t * t + (r() - 0.5) * 0.06, cy, z + lean.z * t * t + (r() - 0.5) * 0.06), [w + 0.1, (H / segs) * 0.9, w + 0.1], Math.round(20 + w * 46), 0.5 + w * 0.45, i % 3 ? "#5a7444" : "#62804a", false, seed * 31 + i);
+  }
 }

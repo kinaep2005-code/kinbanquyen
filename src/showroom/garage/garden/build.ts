@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { DOOR_X, type Room } from "../layout";
 import { Baker, HOME, Occluders, POOL, FIRE, WARM, V, at, box, fbm, rbox, rng, shiftUV, slabGeo, slicer, worldUV, type Up } from "./core";
 import { BIN_NAMES, makeBins, type BinName, type Kit } from "./kit";
-import { agave, boxBall, eucalyptus, fanPalm, grassClump, olive, shrub } from "./plants";
+import { agave, boulder, boxBall, cypress, eucalyptus, fanPalm, grassClump, olive, shrub } from "./plants";
 import { cushion, dining, fireTable, lantern, ledgeLounger, pillow, rug, sofa, stool, teakLounger } from "./furniture";
 import type { PoolSpec } from "./water";
 
@@ -121,6 +121,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     [X - 6, WX + 0.4, ZA - 45, ZA],
     [XL - 35, XL - 8, Z1 - 2, ZB + 0.4],
   ];
+  const soil = new THREE.Color("#8b7c66"), damp = new THREE.Color("#5f6447");
   for (const [x0, x1, z0, z1] of patches) {
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.ceil((x1 - x0) / 1.2), Math.ceil((z1 - z0) / 1.2));
     g.rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
@@ -133,6 +134,10 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       tint: (q, c) => {
         const dry = THREE.MathUtils.smoothstep(fbm(q.x * 0.05 + 9, q.z * 0.05), 0.45, 0.75);
         c.lerp(new THREE.Color("#ae9f80"), dry * 0.6);
+        // chỗ dốc: cỏ thưa, lộ đất đá; vệt ẩm tối dưới chân dốc
+        const sl = Math.hypot(Hh(q.x + 0.6, q.z) - Hh(q.x - 0.6, q.z), Hh(q.x, q.z + 0.6) - Hh(q.x, q.z - 0.6)) / 1.2;
+        c.lerp(soil, THREE.MathUtils.smoothstep(sl, 0.55, 1.0) * (0.45 + 0.35 * fbm(q.x * 0.4, q.z * 0.4)));
+        c.lerp(damp, THREE.MathUtils.smoothstep(fbm(q.x * 0.18 + 3, q.z * 0.18 - 5), 0.58, 0.8) * 0.4);
       },
     });
   }
@@ -558,7 +563,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       glow(new THREE.CircleGeometry(0.06, 16).rotateX(Math.PI / 2).translate(x, 3.075, WZ0 - 0.9), [6, 4.6, 3.2]);
     }
     // tranh trên tường, rèm vải
-    for (const [i, x] of [WX0 + 3, cx + 2].entries()) {
+    for (const [i, x] of [WX0 + 8.3, cx - 0.6].entries()) {
       B.plain.add(box(x - 0.95, 0.95, WZ1 - 0.28, x + 0.95, 2.25, WZ1 - 0.25), "#101010", { ray: false });
       B.plain.add(box(x - 0.9, 1.0, WZ1 - 0.29, x + 0.9, 2.2, WZ1 - 0.28), i ? "#9a5440" : "#46668a", { ray: false, tint: (q, c) => c.multiplyScalar(0.7 + 0.6 * fbm(q.x * 3, q.y * 3)) });
     }
@@ -595,6 +600,108 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     k.glass.push(box(WX0 + 0.25, 0, WZ0 - 0.01, WX1 - 1.6, 3.2, WZ0 + 0.01, 20));
     k.glass.push(box(WX0 + 0.25, 3.7, WZ0 + 1.19, WX1 - 1.6, 6.5, WZ0 + 1.21, 20));
     k.glass.push(box(WX0, 3.74, WZ0 - 1.8, WX1 - 1.6, 4.75, WZ0 - 1.78, 20));
+    /* ---- nội thất: bếp đảo, bàn ăn, lò sưởi + kệ sách, phòng ngủ tầng trên ---- */
+    // ánh sáng dội trong phòng (tường, trần sáng ấm lên vì đèn hắt qua lại), không chỉ vũng sáng dưới đèn
+    for (let x = WX0 + 2; x < WX1 - 1.6; x += 4) {
+      up(x, 1.8, (WZ0 + WZ1) / 2, 0.55, WARM, 6.5);
+      up(x, 5.2, (WZ0 + 1.2 + WZ1) / 2, 0.4, WARM, 5.5);
+    }
+    const cab = "#2b2825", stone = "#e4dfd6";
+    // bếp: tủ dưới + mặt đá dọc tường sau, tủ trên có đèn hắt dưới, tủ lạnh âm tủ; đảo bếp + ghế quầy + đèn thả
+    const KX0 = WX0 + 0.6, KX1 = WX0 + 6.2, KZ = WZ1 - 0.25;
+    B.plain.add(box(KX0, 0.03, KZ - 0.62, KX1, 0.86, KZ, 1), cab, { vary: 0.02 });
+    for (let x = KX0 + 0.6; x < KX1; x += 0.6) B.dark.add(box(x - 0.004, 0.06, KZ - 0.63, x + 0.004, 0.84, KZ - 0.62, 1), "#0e0d0c", { ray: false });
+    B.limestone.add(worldUV(box(KX0 - 0.02, 0.86, KZ - 0.65, KX1 + 0.02, 0.9, KZ, 1)), stone, { ray: false });
+    B.limestone.add(worldUV(box(KX0, 0.9, KZ - 0.02, KX1, 1.5, KZ, 1)), "#d8d2c7", { ray: false });
+    B.plain.add(box(KX0, 1.5, KZ - 0.36, KX1, 2.32, KZ, 1), cab, { vary: 0.02, ray: false });
+    glow(box(KX0 + 0.05, 1.485, KZ - 0.34, KX1 - 0.05, 1.5, KZ - 0.3, 1), [3.2, 2.4, 1.5]);
+    for (let x = KX0 + 0.8; x < KX1; x += 1.6) up(x, 1.4, KZ - 0.25, 0.7, WARM, 2.2, V(0, -1, 0.2), 0.1);
+    B.plain.add(box(KX1, 0.03, KZ - 0.66, KX1 + 0.92, 2.32, KZ, 1), "#24211e", { vary: 0.02 });
+    B.metal.add(box(KX1 + 0.84, 0.9, KZ - 0.69, KX1 + 0.86, 1.7, KZ - 0.66, 1), "#bcbcbc");
+    const IZ = WZ1 - 2.9, IX = (KX0 + KX1) / 2;
+    B.plain.add(box(IX - 1.6, 0.03, IZ - 0.45, IX + 1.6, 0.86, IZ + 0.45, 1), cab, { vary: 0.02 });
+    B.limestone.add(worldUV(box(IX - 1.68, 0.86, IZ - 0.52, IX + 1.68, 0.91, IZ + 0.52, 1)), stone, { ray: false });
+    for (const sx of [-1, 1]) B.limestone.add(worldUV(box(IX + sx * 1.68 - (sx > 0 ? 0.05 : 0), 0.03, IZ - 0.52, IX + sx * 1.68 + (sx < 0 ? 0.05 : 0), 0.86, IZ + 0.52, 1)), stone, { ray: false });
+    for (let i = -1; i <= 1; i++) {
+      const x = IX + i * 1.0, z = IZ - 0.8;
+      B.teakDark.add(worldUV(rbox(0.4, 0.05, 0.38, 0.02).translate(x, 0.74, z)), "#5e412d", { vary: 0.05, ray: false });
+      B.metal.add(new THREE.CylinderGeometry(0.022, 0.022, 0.66, 8).translate(x, 0.39, z), "#2a2a2c");
+      B.metal.add(new THREE.CylinderGeometry(0.17, 0.19, 0.02, 20).translate(x, 0.07, z), "#2a2a2c");
+      B.metal.add(new THREE.TorusGeometry(0.16, 0.008, 6, 20).rotateX(Math.PI / 2).translate(x, 0.3, z), "#2a2a2c");
+      // đèn thả trên đảo bếp
+      B.metal.add(new THREE.CylinderGeometry(0.004, 0.004, 1.0, 4).translate(x, 2.58, IZ), "#111");
+      B.dark.add(new THREE.SphereGeometry(0.17, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).translate(x, 2.0, IZ), "#1d1b19", { ray: false });
+      glow(new THREE.CircleGeometry(0.15, 20).rotateX(Math.PI / 2).translate(x, 1.995, IZ), [5, 3.8, 2.4]);
+      up(x, 1.9, IZ, 1.1, WARM, 3.2, V(0, -1, 0), 0.25);
+    }
+    // bàn ăn gỗ óc chó, 6 ghế bọc vải, đèn thả dải dài
+    const DX = WX0 + 8.4, DZ = WZ0 + 2.1;
+    B.teakDark.add(shiftUV(worldUV(rbox(2.4, 0.05, 1.0, 0.02).translate(DX, 0.75, DZ)), r), "#5b3e2b", { vary: 0.04 });
+    for (const sx of [-1, 1]) B.teakDark.add(worldUV(box(DX + sx * 0.95 - 0.04, 0.07, DZ - 0.4, DX + sx * 0.95 + 0.04, 0.73, DZ + 0.4, 1)), "#4f3626");
+    for (let i = 0; i < 6; i++) {
+      const cxp = DX + (i % 3 - 1) * 0.78, sz = i < 3 ? -1 : 1, cz = DZ + sz * 0.68;
+      B.fabric.add(worldUV(rbox(0.46, 0.08, 0.46, 0.03, 3).translate(cxp, 0.48, cz)), "#cfc6b5", { ray: false, dirK: 0.3 });
+      B.fabric.add(worldUV(rbox(0.46, 0.46, 0.07, 0.03, 3).rotateX(-sz * 0.12).translate(cxp, 0.76, cz + sz * 0.22)), "#cfc6b5", { ray: false, dirK: 0.3 });
+      for (const [lx, lz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]]) B.teakDark.add(new THREE.CylinderGeometry(0.014, 0.012, 0.42, 6).translate(cxp + lx, 0.25, cz + lz), "#3e2a1d", { ray: false });
+    }
+    B.plain.add(new THREE.CylinderGeometry(0.07, 0.05, 0.26, 16).translate(DX, 0.91, DZ), "#e6e0d4", { ray: false });
+    B.dark.add(box(DX - 0.95, 1.72, DZ - 0.05, DX + 0.95, 1.78, DZ + 0.05, 1), "#1d1b19", { ray: false });
+    glow(box(DX - 0.92, 1.715, DZ - 0.03, DX + 0.92, 1.72, DZ + 0.03, 1), [4, 3, 1.9]);
+    for (const sx of [-0.6, 0.6]) {
+      B.metal.add(new THREE.CylinderGeometry(0.003, 0.003, 1.33, 4).translate(DX + sx, 2.43, DZ), "#111");
+      up(DX + sx, 1.65, DZ, 1.0, WARM, 3.5, V(0, -1, 0), 0.0);
+    }
+    // lò sưởi âm tường giữa ốp đá sẫm, lửa thật; kệ sách hai bên
+    const FXp = cx + 5.4, FZp = WZ1 - 0.25;
+    B.granite.add(worldUV(box(FXp - 1.3, 0.03, FZp - 0.32, FXp + 1.3, 3.08, FZp, 1)), "#57534d", { vary: 0.03 });
+    B.dark.add(box(FXp - 0.9, 0.32, FZp - 0.33, FXp + 0.9, 0.8, FZp - 0.2, 1), "#090807", { ray: false });
+    B.granite.add(worldUV(box(FXp - 1.3, 0.03, FZp - 0.62, FXp + 1.3, 0.3, FZp - 0.3, 1)), "#4b4843", { ray: false });
+    // than hồng + lửa ngay trước mặt hộp lò (mặt lửa quay ra phía phòng)
+    glow(box(FXp - 0.86, 0.33, FZp - 0.35, FXp + 0.86, 0.36, FZp - 0.34, 1), [3, 1.2, 0.35]);
+    for (let i = 0; i < 4; i++) flames.push(new THREE.PlaneGeometry(0.5, 0.32).translate(0, 0.16, 0).applyMatrix4(at(FXp - 0.6 + i * 0.4, 0.35, FZp - 0.36 - (i % 2) * 0.01, Math.PI)));
+    up(FXp, 0.65, FZp - 0.9, 1.9, FIRE, 4.5);
+    for (const sx of [-1, 1]) {
+      const x0 = sx < 0 ? FXp - 3.3 : FXp + 1.5, x1 = x0 + 1.8;
+      B.teakDark.add(worldUV(box(x0, 0.03, FZp - 0.36, x1, 2.6, FZp - 0.33, 1)), "#5b3e2b", { ray: false });
+      for (const x of [x0, x1 - 0.03]) B.teakDark.add(worldUV(box(x, 0.03, FZp - 0.36, x + 0.03, 2.6, FZp, 1)), "#5b3e2b", { ray: false });
+      for (let sh = 0; sh < 6; sh++) {
+        const y = 0.06 + sh * 0.42;
+        B.teakDark.add(worldUV(box(x0, y, FZp - 0.36, x1, y + 0.025, FZp, 1)), "#5b3e2b", { ray: false });
+        if (sh === 5) continue;
+        // sách: gáy nhiều màu, cao thấp, có chỗ nghiêng, chừa khoảng trống đặt đồ trang trí
+        let x = x0 + 0.04;
+        while (x < x1 - 0.08) {
+          if (r() < 0.07) { x += 0.25 + r() * 0.2; continue; }
+          const w = 0.025 + r() * 0.035, hb = 0.2 + r() * 0.14, d = 0.17 + r() * 0.08;
+          const col = new THREE.Color().setHSL(r() < 0.6 ? 0.03 + r() * 0.1 : 0.55 + r() * 0.1, 0.2 + r() * 0.35, 0.18 + r() * 0.4);
+          B.plain.add(box(x, y + 0.025, FZp - 0.33, x + w, y + 0.025 + hb, FZp - 0.33 + d, 1), col, { ray: false });
+          x += w + 0.002;
+        }
+      }
+      up(x0 + 0.9, 2.5, FZp - 0.6, 0.6, WARM, 2.6, V(0, -1, 0.1), 0.2);
+    }
+    // hai ghế bành nhìn vào lò sưởi, chậu ô liu lớn cạnh kính
+    sofa(k, at(FXp - 1.4, 0.07, FZp - 2.3, Math.PI / 2), 1, ["#b5764d"]);
+    sofa(k, at(FXp + 1.4, 0.07, FZp - 2.3, -Math.PI / 2), 1, ["#b5764d"]);
+    B.concrete.add(worldUV(new THREE.CylinderGeometry(0.34, 0.28, 0.55, 24).translate(WX0 + 6.9, 0.33, WZ0 + 0.8)), "#cfc8bb", { ray: false });
+    olive(k, WX0 + 6.9, 0.6, WZ0 + 0.8, 0.75, 4711);
+    B.concrete.add(worldUV(new THREE.CylinderGeometry(0.34, 0.28, 0.55, 24).translate(WX1 - 2.3, 0.33, WZ0 + 0.8)), "#cfc8bb", { ray: false });
+    olive(k, WX1 - 2.3, 0.6, WZ0 + 0.8, 0.7, 4712);
+    // tầng trên: phòng ngủ (giường, đầu giường gỗ, đèn ngủ), rèm voan kéo một nửa
+    const BX = cx + 2.5, BZ = WZ1 - 0.25, FY = 3.725;
+    B.teakDark.add(worldUV(box(BX - 1.35, FY, BZ - 0.08, BX + 1.35, FY + 1.25, BZ, 1)), "#6b4a33", { vary: 0.04 });
+    B.fabric.add(worldUV(rbox(1.9, 0.32, 2.1, 0.06, 3).translate(BX, FY + 0.28, BZ - 1.15)), "#ebe6dc", { ray: false, dirK: 0.3 });
+    B.fabric.add(worldUV(rbox(1.96, 0.08, 1.3, 0.04, 3).translate(BX, FY + 0.46, BZ - 1.55)), "#8c9aa4", { ray: false, dirK: 0.3 });
+    for (const sx of [-0.45, 0.45]) B.fabric.add(worldUV(pillow(0.62, 0.38, 0.16).rotateX(-0.3).translate(BX + sx, FY + 0.6, BZ - 0.35)), "#f2eee6", { ray: false, dirK: 0.3 });
+    for (const sx of [-1.65, 1.65]) {
+      B.teakDark.add(worldUV(rbox(0.5, 0.45, 0.4, 0.02).translate(BX + sx, FY + 0.225, BZ - 0.3)), "#5b3e2b", { ray: false });
+      glow(new THREE.CylinderGeometry(0.11, 0.13, 0.22, 16, 1, true).translate(BX + sx, FY + 0.72, BZ - 0.3), [2.8, 2.0, 1.1]);
+      up(BX + sx, FY + 0.75, BZ - 0.45, 0.9, WARM, 2.8);
+    }
+    for (const x0 of [BX - 3.2, WX0 + 3]) {
+      for (let f = 0; f < 10; f++) B.fabric.add(worldUV(new THREE.CylinderGeometry(0.05, 0.05, 2.7, 8, 1, true).scale(1, 1, 0.6).translate(x0 + f * 0.11, FY + 1.38, WZ0 + 1.45)), "#f0ebe2", { ray: false, dirK: 0.3 });
+    }
+
     dining(k, WX1 + 4, FZ1 + 5);
     up(WX1 + 4, 2.2, FZ1 + 5, 0.8, WARM, 4);
     lantern(k, WX1 + 4.4, 0.76, FZ1 + 5, 0.4);
@@ -625,6 +732,49 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     eucalyptus(k, x, Hh(x, z) - 0.2, z, 11 + r() * 8, 500 + trees.length);
     await yieldFn();
   }
+  // đá tảng: từng cụm 1-4 tảng, tảng to nằm xa, tảng nhỏ lăn xuống chân; đá xám lẫn đá vôi vàng
+  const rr = rng(4242);
+  let rocks = 0;
+  tries = 0;
+  while (rocks < 150 && tries++ < 3000) {
+    const x = WX - 30 + rr() * 85, z = ZA - 25 + rr() * (ZB - ZA + 60);
+    if (!onHill(x, z) || (x < WX + 1.6 && z < ZB + 1.6 && x > XL - 9.6)) continue;
+    const dd = Math.hypot(x - HOME.x, z - HOME.z);
+    if (dd > 75) continue;
+    const big = 0.45 + rr() * (dd > 30 ? 1.3 : 0.8);
+    const lime = rr() < 0.35;
+    const nIn = 1 + Math.floor(rr() * 4);
+    for (let j = 0; j < nIn; j++) {
+      const s = j ? big * (0.25 + rr() * 0.45) : big;
+      const a = rr() * Math.PI * 2, rd = j ? big * (0.8 + rr() * 1.2) : 0;
+      const bx = x + Math.cos(a) * rd, bz = z + Math.sin(a) * rd;
+      boulder(k, bx, Hh(bx, bz) - s * 0.22, bz, s, 7000 + rocks * 7 + j, lime ? "limestone" : "granite", lime ? "#b5ab97" : "#958f82");
+      rocks++;
+    }
+    if (rocks % 10 === 0) await yieldFn();
+  }
+  // cỏ khô và cỏ lau mọc thành đám trên sườn gần (xa thì khuất trong tối, không cần)
+  tries = 0;
+  for (let g = 0; g < 240 && tries++ < 4000; ) {
+    const x = WX - 12 + rr() * 45, z = ZA - 12 + rr() * (ZB - ZA + 32);
+    if (!onHill(x, z) || Math.hypot(x - HOME.x, z - HOME.z) > 42) continue;
+    grassClump(k, x, Hh(x, z) - 0.03, z, 0.25 + rr() * 0.4, 0.35 + rr() * 0.45, 14 + Math.floor(rr() * 16), rr() < 0.5 ? "#a59b72" : "#8f9468");
+    g++;
+    if (g % 30 === 0) await yieldFn();
+  }
+  // bách tùng: một hàng thưa dọc mép tường chắn trên đồi và sau tường rào phía sau, vài cây lẻ trên sườn
+  const cyp: [number, number, number][] = [];
+  for (let z = ZA + 3; z < ZB - 2; z += 4.2 + rr() * 2.5) cyp.push([WX + 3.2 + rr() * 1.2, z, 8 + rr() * 4]);
+  for (let x = XL - 4; x < WX - 2; x += 4.5 + rr() * 2.5) cyp.push([x, ZB + 3.4 + rr() * 1.2, 7.5 + rr() * 4]);
+  for (let i = 0; i < 7; i++) cyp.push([WX + 12 + rr() * 25, ZA - 6 + rr() * (ZB - ZA + 20), 9 + rr() * 5]);
+  for (const [i, [x, z, h]] of cyp.entries()) {
+    if (trees.some(([a, b]) => Math.hypot(a - x, b - z) < 2.2)) continue;
+    // hàng bách tùng gần tường chắn có đèn rọi gốc như cây bạch đàn
+    if (x < WX + 6 || z < ZB + 6) up(x - 0.6, Hh(x, z) + 0.2, z, 2.4, WARM, 11, V(0.3, 1, 0), 0.6);
+    cypress(k, x, Hh(x, z) - 0.1, z, h, 3100 + i);
+    if (i % 4 === 3) await yieldFn();
+  }
+
   up(WX + 2, Hh(WX + 2.5, Zm + 7) + 0.3, Zm + 7, 4.5, WARM, 15, V(-0.2, 1, 0), 0.5);
   eucalyptus(k, WX + 2.5, Hh(WX + 2.5, Zm + 7) - 0.2, Zm + 7, 14, 777, 9);
   for (let i = 0; i < 9; i++) {

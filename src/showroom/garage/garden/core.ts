@@ -8,6 +8,8 @@ export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 /* ---------- ánh sáng chạng vạng ---------- */
 export const SUN = V(1, 0.15, 0.35).normalize(); // ráng chiều sau đồi
+export const MOON = V(1, 0.68, -0.3).normalize(); // trăng trên đồi, chếch trái khi nhìn từ gara ra
+export const MOONC = new THREE.Color(0.075, 0.09, 0.13); // ánh trăng: lạnh, nhẹ
 export const AMB = new THREE.Color(0.1, 0.115, 0.165);
 export const SKY = new THREE.Color(0.22, 0.26, 0.36);
 export const DUSK = new THREE.Color(0.32, 0.19, 0.1);
@@ -375,8 +377,11 @@ export class Baker {
       L.add(tmp.copy(SKY).multiplyScalar(skyK));
       const duskK = Math.max(0, N.dot(SUN)) * ao;
       L.add(tmp.copy(DUSK).multiplyScalar(duskK));
+      // ánh trăng: một hướng, lạnh; mặt quay về trăng sáng bạc nhẹ, có vệt bóng loáng theo trăng
+      const moonK = Math.max(0, N.dot(MOON)) * ao;
+      L.add(tmp.copy(MOONC).multiplyScalar(moonK));
       let total = lum(L) + 1e-4;
-      acc.set(0, lum(SKY) * skyK * 0.6, 0).addScaledVector(SUN, lum(DUSK) * duskK);
+      acc.set(0, lum(SKY) * skyK * 0.6, 0).addScaledVector(SUN, lum(DUSK) * duskK).addScaledVector(MOON, lum(MOONC) * moonK * 1.6);
       const aoL = Math.sqrt(ao);
       for (const u of near) {
         d.subVectors(u.p, p);

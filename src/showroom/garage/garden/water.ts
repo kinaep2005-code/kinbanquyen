@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SUN } from "./core";
+import { MOON, SUN } from "./core";
 
 /*
  * Shader nước:
@@ -55,21 +55,123 @@ const ENV_GLSL = `
 const sunU = () => ({ value: new THREE.Vector3(SUN.x, 0, SUN.z).normalize() });
 const envUniforms = () => ({ envCube: ENVU.cube, envReady: ENVU.ready, probe: ENVU.probe, bmin: ENVU.bmin, bmax: ENVU.bmax, sun: sunU() });
 
+/*
+ * Trời đêm xanh (giờ xanh sau hoàng hôn) nhìn từ biệt thự sườn đồi:
+ *  - ráng chiều còn sót sau đồi, ánh đèn thành phố hắt lên chân trời;
+ *  - trăng có vết biển trăng, tối dần ở mép, quầng sáng; mây mỏng trôi chậm được trăng viền bạc;
+ *  - sao nhiều cỡ sáng, màu ấm lạnh khác nhau, lấp lánh; dải Ngân Hà mờ có vệt bụi tối;
+ *  - ba lớp núi xa mờ dần trong sương, lớp gần có rặng cây lởm chởm, lác đác đèn nhà trên sườn.
+ */
 export const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   depthWrite: false,
-  uniforms: { sun: sunU() },
-  vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  uniforms: { sun: sunU(), moon: { value: MOON.clone() }, time: TIME },
+  // hướng nhìn thật từ camera (trời ở vô cực): nội suy tuyến tính trên tam giác vẫn đúng hướng tia,
+  // không gãy theo cạnh lưới cầu như khi lấy toạ độ đỉnh
+  vertexShader: `varying vec3 vDir; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vDir = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `
     varying vec3 vDir;
+    uniform vec3 moon; uniform float time;
     ${SKY_GLSL}
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    ${NOISE_GLSL}
+    // nhiễu mây: xoay mỗi tầng để không lộ ô lưới thẳng của nhiễu giá trị
+    float cfbm(vec2 p){ float s = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++){ s += a * vn(p); p = m * p + 7.3; a *= 0.5; } return s; }
+    float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+    vec3 h33(vec3 p){ return vec3(h31(p), h31(p + 19.19), h31(p + 47.7)); }
+    // sao: một lớp lưới 3D trên mặt cầu, mỗi ô tối đa một sao lệch ngẫu nhiên, khử răng cưa theo cỡ điểm ảnh
+    vec3 starLayer(vec3 d, float sc, float dens, float seed){
+      vec3 p = d * sc, id = floor(p), f = fract(p);
+      vec3 h = h33(id + seed);
+      if (h.x > dens) return vec3(0.0);
+      vec3 o = 0.2 + 0.6 * h33(id + seed + 7.0);
+      float px = max(fwidth(p.x), fwidth(p.y)) * 0.9 + 1e-4;
+      float r = max(0.035, px);
+      float k = exp(-dot(f - o, f - o) / (r * r)) * (0.035 * 0.035) / (r * r);
+      float b = pow(h.y, 4.0) * 2.6 + 0.14;
+      float tw = 0.7 + 0.3 * sin(time * (1.5 + h.z * 4.0) + h.y * 60.0);
+      vec3 col = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.86, 0.68), h.z);
+      return col * k * b * tw;
+    }
+    // độ cao rặng núi theo hướng (toạ độ vòng tròn để liền mạch quanh 360°)
+    float ridge(float az, float f, float seed, float base, float amp){
+      vec2 c = vec2(cos(az), sin(az)) * f + seed;
+      float n = fbm(c) - 0.5;
+      n += (vn(c * 3.7 + 11.0) - 0.5) * 0.25;
+      return base + amp * n;
+    }
     void main(){
       vec3 d = normalize(vDir);
+      float h = d.y;
       vec3 c = skyCol(d);
-      vec2 g = vec2(atan(d.z, d.x) * 120.0, d.y * 240.0);
-      c += vec3(step(0.9965, hash(floor(g))) * smoothstep(0.3, 0.75, d.y)) * 0.8;
-      if (d.y < 0.0) c = vec3(0.04, 0.05, 0.07);
+      // ánh đèn thành phố dưới thung lũng hắt lên chân trời (ấm, không đều theo hướng)
+      float az = atan(d.z, d.x);
+      float town = 0.55 + 0.45 * vn(vec2(cos(az), sin(az)) * 2.5 + 3.0);
+      c += vec3(0.16, 0.095, 0.06) * town * exp(-max(h, 0.0) * 14.0) * 0.8;
+
+      // Ngân Hà: dải dọc một vòng tròn lớn, vệt bụi tối
+      vec3 mwN = normalize(vec3(-0.35, 0.55, 0.76));
+      float band = exp(-pow(dot(d, mwN) / 0.16, 2.0));
+      // toạ độ trên mặt phẳng dải (liền mạch, không dùng atan để khỏi lộ đường nối)
+      vec3 e1 = normalize(cross(mwN, vec3(0.0, 1.0, 0.0))), e2 = cross(mwN, e1);
+      vec2 mwUV = vec2(dot(d, e1), dot(d, e2)) * 3.0 + dot(d, mwN) * vec2(5.0, -3.0);
+      float dust = smoothstep(0.42, 0.7, fbm(mwUV * 2.2 + 5.0));
+      float mw = band * (0.55 + 0.6 * fbm(mwUV * 4.0)) * (1.0 - 0.75 * dust);
+
+      // độ tối của trời: sao/Ngân Hà chìm dần gần chân trời, gần trăng và phía còn ráng chiều
+      float cm = dot(d, moon);
+      float ang = sqrt(max(0.0, 2.0 - 2.0 * cm));
+      float glowLum = dot(c, vec3(0.3, 0.59, 0.11));
+      float dark = smoothstep(0.03, 0.3, h) * (1.0 - smoothstep(0.08, 0.25, glowLum)) * smoothstep(0.05, 0.5, ang);
+      vec3 st = starLayer(d, 140.0, 0.16, 1.0) + starLayer(d, 260.0, 0.1 + 0.25 * band, 9.0) * 0.6 + starLayer(d, 420.0, 0.05 + 0.4 * band, 23.0) * 0.4;
+      c += (st + vec3(0.05, 0.055, 0.075) * mw * 0.35) * dark;
+
+      // mây mỏng: chiếu lên mặt phẳng trên cao, kéo dài theo gió, trôi chậm
+      vec2 cu = d.xz / (h + 0.09) * 0.55;
+      cu = vec2(cu.x * 0.8 + cu.y * 0.15, cu.y) + vec2(time * 0.0035, time * 0.0012);
+      float cl = cfbm(cu * 1.4) * 0.75 + cfbm(cu * 4.2 + 3.1) * 0.25;
+      float dens = smoothstep(0.46, 0.86, cl) * smoothstep(0.02, 0.22, h) * (1.0 - smoothstep(0.75, 1.0, h));
+      // trăng soi xuyên mây mỏng: rìa mây gần trăng sáng bạc
+      float lit = exp(-ang * 4.0) * 1.4 + exp(-ang * 1.2) * 0.25;
+      vec3 cloudCol = c * 0.55 + vec3(0.07, 0.08, 0.1) + vec3(0.55, 0.58, 0.64) * lit * (1.0 - dens * 0.6) * 0.5;
+      cloudCol += vec3(0.25, 0.12, 0.06) * exp(-max(h, 0.0) * 6.0) * pow(max(0.0, dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), sun)), 3.0);
+      float cover = dens * 0.85;
+
+      // trăng: đĩa có biển trăng, tối ở mép; quầng sáng rộng
+      float R = 0.02;
+      vec3 mU = normalize(cross(moon, vec3(0.0, 1.0, 0.0))), mV = cross(mU, moon);
+      vec2 mp = vec2(dot(d, mU), dot(d, mV)) / R;
+      float rr = length(mp);
+      float disc = 1.0 - smoothstep(1.0 - 2.0 * fwidth(rr), 1.0, rr);
+      float maria = fbm(mp * 1.6 + 4.0) * 0.7 + vn(mp * 5.0) * 0.3;
+      vec3 moonCol = vec3(1.0, 0.97, 0.9) * (0.62 + 0.38 * smoothstep(0.35, 0.65, maria)) * (0.55 + 0.45 * sqrt(max(0.0, 1.0 - rr * rr))) * 3.2;
+      c = mix(c, moonCol, disc * (1.0 - cover * 0.7));
+      c += vec3(0.6, 0.65, 0.75) * (exp(-ang * 30.0) * 0.18 + exp(-ang * 7.0) * 0.05 + exp(-ang * 2.0) * 0.015) * (1.0 - disc);
+
+      c = mix(c, cloudCol, cover);
+
+      // núi xa: ba lớp, càng xa càng nhạt vào sương; lớp gần có rặng cây lởm chởm
+      vec3 hazeTop = skyCol(vec3(d.x, 0.02, d.z)) + vec3(0.16, 0.095, 0.06) * town * 0.7;
+      float r3 = ridge(az, 1.3, 2.0, 0.07, 0.12);
+      float r2 = ridge(az, 2.1, 7.0, 0.045, 0.1);
+      float r1 = ridge(az, 3.2, 13.0, 0.02, 0.09) + (vn(vec2(az * 260.0, 1.0)) - 0.5) * 0.004 + (vn(vec2(az * 90.0, 4.0)) - 0.5) * 0.006;
+      float aa = fwidth(h) * 1.2;
+      vec3 m3 = mix(hazeTop, vec3(0.03, 0.04, 0.07), 0.45);
+      vec3 m2 = mix(hazeTop, vec3(0.02, 0.028, 0.05), 0.68);
+      vec3 m1 = mix(hazeTop, vec3(0.012, 0.016, 0.028), 0.86);
+      // đèn nhà dân lác đác trên sườn núi
+      vec2 lg = vec2(az * 520.0, h * 520.0);
+      vec2 li = floor(lg), lf = fract(lg) - 0.5;
+      float lh = h21(li + 3.3);
+      float lamp = step(0.985, lh) * exp(-dot(lf, lf) * 14.0) * (0.75 + 0.25 * sin(time * 0.7 + lh * 90.0));
+      vec3 lampCol = mix(vec3(1.0, 0.72, 0.42), vec3(0.9, 0.92, 1.0), step(0.996, lh)) * 1.1;
+      m2 += lampCol * lamp * 0.5 * smoothstep(r2 - 0.002, r2 - 0.03, h);
+      m1 += lampCol * lamp * 0.9 * smoothstep(r1 - 0.004, r1 - 0.025, h) * step(0.0, h + 0.15);
+      // sương chân núi: càng xuống thấp càng hòa vào ánh thành phố
+      float mist = exp(-max(h + 0.02, 0.0) * 30.0) * 0.5;
+      m3 = mix(m3, hazeTop, mist); m2 = mix(m2, hazeTop, mist * 0.8); m1 = mix(m1, hazeTop, mist * 0.6);
+      c = mix(c, m3, 1.0 - smoothstep(r3 - aa, r3 + aa, h));
+      c = mix(c, m2, 1.0 - smoothstep(r2 - aa, r2 + aa, h));
+      c = mix(c, m1, 1.0 - smoothstep(r1 - aa, r1 + aa, h));
       gl_FragColor = vec4(c, 1.0);
     }`,
 });
