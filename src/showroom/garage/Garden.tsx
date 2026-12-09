@@ -8,6 +8,7 @@ import { BIN_NAMES, type BinName } from "./garden/kit";
 import { ENV, HAZE_U, HOME_U, extMat, glowMat, setEnv } from "./garden/mats";
 import { glassDropMat, rainGeometry, rainMat } from "./garden/rain";
 import { HAZE_TARGET, W, setShelters, thunderListeners, updateWeather } from "./garden/weather";
+import { renderSunShadow } from "./garden/sun";
 import { feedWeatherSound, thunder } from "../../lib/weatherSound";
 import { gardenTextures, type GardenTex } from "./garden/tex";
 import { ENVU, TIME, flameMat, jetMat, particleMat, sheetMat, skyMat, waterMat } from "./garden/water";
@@ -153,7 +154,8 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
   const rainMesh = useRef<THREE.Mesh>(null!);
   const dropGroup = useRef<THREE.Group>(null!);
   const bolt = useRef<THREE.DirectionalLight>(null!);
-  const capW = useRef({ cloud: -1, wet: -1, fog: -1, at: 0 });
+  const capW = useRef({ cloud: -1, wet: -1, fog: -1, day: -1, at: 0 });
+  const sunDone = useRef(false);
   useEffect(() => {
     if (ready) setShelters(ready.data.shelters);
   }, [ready]);
@@ -167,12 +169,20 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     particleMat.uniforms.pxH.value = state.gl.getDrawingBufferSize(size).y;
     updateWeather(dt);
     HAZE_U.value.copy(HAZE_TARGET);
-    // chớp ngoài trời hắt vào gara và xe (ánh sáng lạnh từ phía vách kính)
+    // chớp ngoài trời hắt vào gara và xe (ánh sáng lạnh từ phía vách kính); ban ngày là ánh trời dịu
     const fl = W.flash.value;
-    bolt.current.intensity = fl * 2.4;
-    bolt.current.position.set(room.x1 + W.flashDir.value.x * 40, 30, (room.z0 + room.z1) / 2 + Math.abs(W.flashDir.value.z) * 40);
+    const day = W.day.value * (1 - 0.6 * W.cloud.value);
+    bolt.current.intensity = fl * 2.4 + day * 0.45;
+    bolt.current.color.setRGB(0.78 + day * 0.2, 0.83 + day * 0.12, 1);
+    if (fl > 0.01) bolt.current.position.set(room.x1 + W.flashDir.value.x * 40, 30, (room.z0 + room.z1) / 2 + Math.abs(W.flashDir.value.z) * 40);
+    else bolt.current.position.set(room.x1 + 20, 40, room.z1 + 20);
     if (!ready) return;
-    feedWeatherSound(W.rain.value, W.wind.value);
+    // lần đầu trời sáng: chụp bóng nắng
+    if (!sunDone.current && W.day.value > 0.01 && mats) {
+      sunDone.current = true;
+      renderSunShadow(gl, BIN_NAMES.filter((k) => k !== "glow").map((k) => ({ geo: ready.data.geos[k], mat: mats[k] })));
+    }
+    feedWeatherSound({ rain: W.rain.value, wind: W.wind.value, day: W.day.value, cloud: W.cloud.value, wet: W.wet.value, fog: W.fog.value });
     rainMesh.current.visible = W.rain.value > 0.01;
     dropGroup.current.visible = W.rain.value > 0.01 || W.wet.value > 0.05;
     const c = cap.current;
@@ -180,12 +190,13 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     c.t += dt;
     // chụp lại môi trường khi thời tiết đổi nhiều (trời, mặt đất ướt), không chụp giữa lúc chớp
     const cw = capW.current;
-    const changed = Math.abs(W.cloud.value - cw.cloud) > 0.2 || Math.abs(W.wet.value - cw.wet) > 0.25 || Math.abs(W.fog.value - cw.fog) > 0.25;
-    const due = c.shots === 0 ? c.frames > 8 : c.shots === 1 ? c.t > 6 : c.shots === 2 ? c.t > 16 : changed && c.t - cw.at > 25 && fl < 0.01;
+    const changed = Math.abs(W.cloud.value - cw.cloud) > 0.2 || Math.abs(W.wet.value - cw.wet) > 0.25 || Math.abs(W.fog.value - cw.fog) > 0.25 || Math.abs(W.day.value - cw.day) > 0.15;
+    const due = c.shots === 0 ? c.frames > 8 : c.shots === 1 ? c.t > 6 : c.shots === 2 ? c.t > 16 : changed && c.t - cw.at > (Math.abs(W.day.value - cw.day) > 0.15 ? 4 : 25) && fl < 0.01;
     if (!due) return;
     cw.cloud = W.cloud.value;
     cw.wet = W.wet.value;
     cw.fog = W.fog.value;
+    cw.day = W.day.value;
     cw.at = c.t;
     c.shots++;
     const d = ready.data;

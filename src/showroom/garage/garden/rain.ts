@@ -37,7 +37,7 @@ export const rainMat = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
   blending: THREE.AdditiveBlending,
-  uniforms: { time: TIME, wRain: W.rain, wWind: W.wind, wFlash: W.flash, shelter: SHELTER },
+  uniforms: { time: TIME, wRain: W.rain, wWind: W.wind, wFlash: W.flash, wDay: W.day, shelter: SHELTER },
   vertexShader: `
     uniform float time; uniform float wRain; uniform float wWind; uniform vec4 shelter[4];
     attribute vec4 seed; attribute vec2 corner;
@@ -73,11 +73,11 @@ export const rainMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.0);
     }`,
   fragmentShader: `
-    uniform float wFlash;
+    uniform float wFlash; uniform float wDay;
     varying float vA; varying vec2 vC; varying float vWarm;
     void main(){
       float a = vA * (1.0 - abs(vC.x)) * smoothstep(0.0, 0.35, 1.0 - vC.y) * smoothstep(0.0, 0.2, vC.y);
-      vec3 col = vec3(0.28, 0.31, 0.36) + vec3(0.75, 0.6, 0.42) * vWarm + vec3(0.9, 0.95, 1.1) * wFlash * 1.6;
+      vec3 col = vec3(0.28, 0.31, 0.36) * (1.0 + wDay * 1.2) + vec3(0.75, 0.6, 0.42) * vWarm * (1.0 - wDay * 0.8) + vec3(0.9, 0.95, 1.1) * wFlash * 1.6;
       gl_FragColor = vec4(col * a, 1.0);
     }`,
 });

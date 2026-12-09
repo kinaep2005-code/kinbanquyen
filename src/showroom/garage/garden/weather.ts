@@ -9,16 +9,24 @@ import { load, save } from "../../../lib/storage";
  */
 
 export type WeatherKind = "clear" | "cloudy" | "drizzle" | "rain" | "storm" | "fog";
-export type WeatherMode = "random" | WeatherKind;
+export type WeatherMode = "random" | "sunny" | WeatherKind;
+export type DayMode = "auto" | "day" | "night";
 
 export const WEATHER_MODES: { id: WeatherMode; label: string }[] = [
   { id: "random", label: "Ngẫu nhiên (tự đổi)" },
-  { id: "clear", label: "Trời quang, trăng sao" },
+  { id: "sunny", label: "Nắng đẹp (ban ngày)" },
+  { id: "clear", label: "Trời quang (nắng / trăng sao)" },
   { id: "cloudy", label: "Nhiều mây" },
   { id: "drizzle", label: "Mưa phùn" },
   { id: "rain", label: "Mưa to" },
   { id: "storm", label: "Giông bão, sấm sét" },
   { id: "fog", label: "Sương mù" },
+];
+
+export const DAY_MODES: { id: DayMode; label: string }[] = [
+  { id: "auto", label: "Theo giờ máy tính (6h – 18h là ban ngày)" },
+  { id: "day", label: "Luôn ban ngày" },
+  { id: "night", label: "Luôn ban đêm" },
 ];
 
 type Preset = { cloud: number; rain: number; fog: number; wind: number; storm: number };
@@ -58,7 +66,11 @@ export const W = {
   /** chớp: 0..~1.5 trong tích tắc */
   flash: { value: 0 },
   flashDir: { value: new THREE.Vector3(1, 0.3, 0).normalize() },
+  /** 0 = đêm, 1 = ban ngày (chuyển dần lúc bình minh / hoàng hôn) */
+  day: { value: 0 },
 };
+/** mặt trời ban ngày: cao, chếch từ phía sau bên phải gara (nắng xiên ngang vườn, bóng đổ ra phía trước) */
+export const SUN_DAY = new THREE.Vector3(-0.25, 0.8, -0.55).normalize();
 
 /** chỗ có mái che (gara, trong nhà): không mưa rơi, không ướt — [x0, z0, x1, z1] */
 export const SHELTER = { value: Array.from({ length: 4 }, () => new THREE.Vector4(1e5, 1e5, -1e5, -1e5)) };
@@ -67,10 +79,29 @@ export function setShelters(rects: [number, number, number, number][]) {
 }
 
 const HAZE_FOG = new THREE.Color(0.1, 0.108, 0.125);
+const HAZE_DAY = new THREE.Color(0.5, 0.6, 0.72);
+const HAZE_DAY_FOG = new THREE.Color(0.62, 0.65, 0.68);
+const tmpC = new THREE.Color();
 
 let mode: WeatherMode = load<WeatherMode>("cockpit.weather", "random");
 if (!WEATHER_MODES.some((m) => m.id === mode)) mode = "random";
-let kind: WeatherKind = mode === "random" ? pick(START) : mode;
+const kindOf = (m: WeatherMode): WeatherKind => (m === "sunny" ? "clear" : (m as WeatherKind));
+let kind: WeatherKind = mode === "random" ? pick(START) : kindOf(mode);
+let dayMode: DayMode = load<DayMode>("cockpit.daytime", "auto");
+if (!DAY_MODES.some((m) => m.id === dayMode)) dayMode = "auto";
+export const getDayMode = () => dayMode;
+export function setDayMode(m: DayMode) {
+  dayMode = m;
+  save("cockpit.daytime", m);
+}
+/** ban ngày hay đêm theo cài đặt (nắng đẹp thì luôn là ban ngày) */
+function dayTarget() {
+  if (mode === "sunny" || dayMode === "day") return 1;
+  if (dayMode === "night") return 0;
+  const d = new Date();
+  const h = d.getHours() + d.getMinutes() / 60;
+  return THREE.MathUtils.smoothstep(h, 5.6, 6.4) - THREE.MathUtils.smoothstep(h, 17.6, 18.4);
+}
 let left = durationOf(kind);
 let started = false;
 let nextFlash = 6;
@@ -83,7 +114,7 @@ export function getWeatherMode() {
 export function setWeatherMode(m: WeatherMode) {
   mode = m;
   save("cockpit.weather", m);
-  if (m !== "random") kind = m;
+  if (m !== "random") kind = kindOf(m);
   else left = Math.min(left, 30);
 }
 export function currentWeather() {
@@ -106,7 +137,9 @@ export function updateWeather(dt: number) {
     W.fog.value = p.fog;
     W.wind.value = p.wind;
     W.wet.value = p.rain > 0 ? 0.85 : 0;
+    W.day.value = dayTarget();
   }
+  W.day.value += (dayTarget() - W.day.value) * (1 - Math.exp(-dt / 6));
   if (mode === "random" && (left -= dt) <= 0) {
     kind = pick(NEXT[kind]);
     left = durationOf(kind);
@@ -123,6 +156,8 @@ export function updateWeather(dt: number) {
   // sương / mưa làm sương mù xa sáng xám lên
   const hz = THREE.MathUtils.clamp(W.fog.value * 0.9 + r * 0.3, 0, 1);
   HAZE_TARGET.copy(HAZE).lerp(HAZE_FOG, hz);
+  tmpC.copy(HAZE_DAY).lerp(HAZE_DAY_FOG, Math.max(hz, W.cloud.value * 0.6));
+  HAZE_TARGET.lerp(tmpC, W.day.value);
 
   // chớp: chỉ khi đang giông
   const stormy = THREE.MathUtils.smoothstep(PRESET[kind].storm * Math.min(1, r / 0.8), 0.3, 0.9);

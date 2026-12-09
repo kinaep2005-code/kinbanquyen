@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { HAZE } from "./core";
 import { SHELTER, W } from "./weather";
+import { SUN_GLSL, SUNU } from "./sun";
 import { TIME } from "./water";
 
 /*
@@ -73,6 +74,9 @@ export function extMat(o: ExtOpts = {}) {
     s.uniforms.wWind = W.wind;
     s.uniforms.wTime = TIME;
     s.uniforms.shelter = SHELTER;
+    s.uniforms.wDay = W.day;
+    s.uniforms.wCloud = W.cloud;
+    Object.assign(s.uniforms, SUNU);
     s.vertexShader =
       (o.leaf ? "#define LEAF\n" : "") +
       "attribute vec3 bakeLight;\nattribute vec4 bakeDir;\nvarying vec3 vBake;\nvarying vec4 vBakeD;\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform float wWind;\nuniform float wTime;\n" +
@@ -101,6 +105,8 @@ export function extMat(o: ExtOpts = {}) {
     s.fragmentShader =
       "varying vec3 vBake;\nvarying vec4 vBakeD;\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform vec3 hazeCol;\nuniform vec2 homeXZ;\nuniform float specK;\n" +
       `uniform vec4 shelter[4]; uniform float wetDark; uniform float puddleOn; uniform float wWet; uniform float wRain; uniform float wFlash; uniform float wFog; uniform float wTime;
+      uniform float wDay; uniform float wCloud;
+      ${SUN_GLSL}
       float wh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -178,7 +184,38 @@ export function extMat(o: ExtOpts = {}) {
               float nh = max(dot(normal, Hh), 0.0);
               float nl = max(dot(normal, D), 0.0);
               float spec = (sp + 8.0) / 25.13 * pow(nh, sp) * nl;
-              reflectedLight.directSpecular += bk * k * material.specularColor * spec * specK;
+              reflectedLight.directSpecular += bk * k * material.specularColor * spec * specK * (1.0 - wDay);
+            }
+            // ban ngày: nắng (có bóng đổ từ bản chụp độ sâu) + ánh trời xanh + ánh hắt từ mặt đất; đèn vườn coi như tắt
+            if (wDay > 0.001) {
+              vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+              float ao = vBakeD.w;
+              #ifdef LEAF
+              ao = max(ao, 0.55);
+              #endif
+              float inside = 0.0;
+              for (int i = 0; i < 4; i++) {
+                vec4 R = shelter[i];
+                if (vWPos.x > R.x && vWPos.x < R.z && vWPos.z > R.y && vWPos.z < R.w) inside = 1.0;
+              }
+              float sunK = (1.0 - 0.9 * smoothstep(0.3, 1.0, wCloud)) * (1.0 - wFog * 0.65);
+              float lit = sunLit(vWPos, normalize(vWNor));
+              vec3 sunC = vec3(1.0, 0.93, 0.82) * 2.4 * sunK;
+              vec3 skyA = mix(vec3(0.36, 0.48, 0.7), vec3(0.6, 0.63, 0.68) * (1.0 - wRain * 0.35), smoothstep(0.2, 1.0, wCloud));
+              vec3 amb = skyA * (0.55 + 0.45 * nW.y) * ao + vec3(0.3, 0.25, 0.18) * (0.5 - 0.5 * nW.y) * ao * (0.3 + sunK);
+              amb *= mix(1.0, 0.15, inside);
+              float nl = max(dot(nW, sunDir), 0.0);
+              #ifdef LEAF
+              nl = max(nl, max(-dot(nW, sunDir), 0.0) * 0.5); // lá mỏng: nắng xuyên qua sáng cả mặt sau
+              #endif
+              vec3 dayBk = amb + sunC * nl * lit * (1.0 - inside);
+              vec3 sv = normalize((viewMatrix * vec4(sunDir, 0.0)).xyz);
+              vec3 Hs = normalize(sv + geometryViewDir);
+              float a2s = max(pow(material.roughness, 4.0), 0.0006);
+              float sps = 2.0 / a2s - 2.0;
+              float specS = (sps + 8.0) / 25.13 * pow(max(dot(normal, Hs), 0.0), sps) * max(dot(normal, sv), 0.0);
+              reflectedLight.directSpecular += sunC * lit * (1.0 - inside) * material.specularColor * specS * specK * wDay;
+              bk = mix(bk, dayBk + bk * inside * 0.7, wDay);
             }
             // chớp giông: ánh trắng xanh từ trên trời soi cả khu vườn trong tích tắc
             bk += vec3(0.55, 0.62, 0.8) * wFlash * (0.25 + 0.75 * max(vWNor.y, 0.0)) * vBakeD.w;
@@ -193,7 +230,7 @@ export function extMat(o: ExtOpts = {}) {
           `{
             // sương xa; trời sương mù thì sương dày và gần hơn, có cả lớp sương là là mặt đất
             float dh = distance(vWPos.xz, homeXZ);
-            float hz = smoothstep(mix(28.0, 4.0, wFog), mix(110.0, 50.0, wFog), dh) * mix(0.72, 0.95, wFog);
+            float hz = smoothstep(mix(28.0, 4.0, wFog), mix(110.0, 50.0, wFog), dh) * mix(mix(0.72, 0.38, wDay), 0.95, wFog);
             hz = max(hz, wFog * 0.55 * smoothstep(6.0, 30.0, dh) * exp(-max(vWPos.y - 1.0, 0.0) * 0.12));
             gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol + vec3(0.5, 0.55, 0.7) * wFlash * 0.25, hz);
           }
@@ -207,7 +244,13 @@ export function extMat(o: ExtOpts = {}) {
 
 /** vật liệu tự phát sáng (LED, đèn, khung cửa sáng) – không nướng, không chỉnh màu tông */
 export function glowMat() {
-  return new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
+  // ban ngày: đèn vườn tắt bớt (đèn LED dưới nắng chỉ còn sáng nhẹ)
+  m.onBeforeCompile = (s) => {
+    s.uniforms.wDay = W.day;
+    s.fragmentShader = "uniform float wDay;\n" + s.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb *= 1.0 - 0.85 * wDay;");
+  };
+  return m;
 }
 
 export function setEnv(t: THREE.Texture) {
