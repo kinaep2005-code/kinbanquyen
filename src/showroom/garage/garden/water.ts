@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { W } from "./weather";
 import { MOON, SUN } from "./core";
 
 /*
@@ -27,7 +28,7 @@ export const NOISE_GLSL = `
     return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
   float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * vn(p); p *= 2.03; a *= 0.5; } return s; }`;
 
-const SKY_GLSL = `
+export const SKY_GLSL = `
   uniform vec3 sun;
   vec3 skyCol(vec3 d){
     float h = max(d.y, 0.0);
@@ -39,7 +40,7 @@ const SKY_GLSL = `
     return c;
   }`;
 
-const ENV_GLSL = `
+export const ENV_GLSL = `
   uniform samplerCube envCube; uniform float envReady; uniform vec3 probe; uniform vec3 bmin; uniform vec3 bmax;
   vec3 envBox(vec3 P, vec3 R, float lod){
     vec3 tA = (bmax - P) / R, tB = (bmin - P) / R;
@@ -53,7 +54,7 @@ const ENV_GLSL = `
   }`;
 
 const sunU = () => ({ value: new THREE.Vector3(SUN.x, 0, SUN.z).normalize() });
-const envUniforms = () => ({ envCube: ENVU.cube, envReady: ENVU.ready, probe: ENVU.probe, bmin: ENVU.bmin, bmax: ENVU.bmax, sun: sunU() });
+export const envUniforms = () => ({ envCube: ENVU.cube, envReady: ENVU.ready, probe: ENVU.probe, bmin: ENVU.bmin, bmax: ENVU.bmax, sun: sunU() });
 
 /*
  * Trời đêm xanh (giờ xanh sau hoàng hôn) nhìn từ biệt thự sườn đồi:
@@ -65,13 +66,14 @@ const envUniforms = () => ({ envCube: ENVU.cube, envReady: ENVU.ready, probe: EN
 export const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   depthWrite: false,
-  uniforms: { sun: sunU(), moon: { value: MOON.clone() }, time: TIME },
+  uniforms: { sun: sunU(), moon: { value: MOON.clone() }, time: TIME, wCloud: W.cloud, wRain: W.rain, wFog: W.fog, wFlash: W.flash, flashDir: W.flashDir },
   // hướng nhìn thật từ camera (trời ở vô cực): nội suy tuyến tính trên tam giác vẫn đúng hướng tia,
   // không gãy theo cạnh lưới cầu như khi lấy toạ độ đỉnh
   vertexShader: `varying vec3 vDir; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vDir = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `
     varying vec3 vDir;
     uniform vec3 moon; uniform float time;
+    uniform float wCloud; uniform float wRain; uniform float wFog; uniform float wFlash; uniform vec3 flashDir;
     ${SKY_GLSL}
     ${NOISE_GLSL}
     // nhiễu mây: xoay mỗi tầng để không lộ ô lưới thẳng của nhiễu giá trị
@@ -128,13 +130,21 @@ export const skyMat = new THREE.ShaderMaterial({
       // mây mỏng: chiếu lên mặt phẳng trên cao, kéo dài theo gió, trôi chậm
       vec2 cu = d.xz / (h + 0.09) * 0.55;
       cu = vec2(cu.x * 0.8 + cu.y * 0.15, cu.y) + vec2(time * 0.0035, time * 0.0012);
-      float cl = cfbm(cu * 1.4) * 0.75 + cfbm(cu * 4.2 + 3.1) * 0.25;
-      float dens = smoothstep(0.46, 0.86, cl) * smoothstep(0.02, 0.22, h) * (1.0 - smoothstep(0.75, 1.0, h));
+      float cl = cfbm(cu * 2.6) * 0.7 + cfbm(cu * 7.5 + 3.1) * 0.3;
+      // mây dày lên theo thời tiết: từ vài dải mỏng tới phủ kín cả bầu trời
+      float ov = smoothstep(0.5, 1.0, wCloud);
+      float dens = smoothstep(0.46 - wCloud * 0.42, 0.86 - wCloud * 0.3, cl + ov * ov * 0.25) * mix(smoothstep(0.02, 0.22, h) * (1.0 - smoothstep(0.75, 1.0, h)), 1.0, ov);
       // trăng soi xuyên mây mỏng: rìa mây gần trăng sáng bạc
       float lit = exp(-ang * 4.0) * 1.4 + exp(-ang * 1.2) * 0.25;
       vec3 cloudCol = c * 0.55 + vec3(0.07, 0.08, 0.1) + vec3(0.55, 0.58, 0.64) * lit * (1.0 - dens * 0.6) * 0.5;
       cloudCol += vec3(0.25, 0.12, 0.06) * exp(-max(h, 0.0) * 6.0) * pow(max(0.0, dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), sun)), 3.0);
-      float cover = dens * 0.85;
+      // mây dày (u ám): xám xanh, ánh đèn thành phố hắt cam lên đáy mây gần chân trời, có vệt sáng tối cuộn
+      float cl2 = cfbm(cu * 0.7 + 9.0);
+      vec3 heavy = vec3(0.04, 0.046, 0.058) * (0.2 + 2.6 * cl * cl2) + vec3(0.075, 0.052, 0.036) * town * exp(-max(h, 0.0) * 4.5) * (0.4 + 0.6 * cl);
+      heavy += vec3(0.06, 0.066, 0.078) * exp(-ang * 2.6) * (1.0 - wRain * 0.6) * cl;
+      heavy *= 1.0 - wRain * 0.3;
+      cloudCol = mix(cloudCol, heavy, smoothstep(0.3, 0.95, wCloud));
+      float cover = dens * mix(0.85, 1.0, ov);
 
       // trăng: đĩa có biển trăng, tối ở mép; quầng sáng rộng
       float R = 0.02;
@@ -148,6 +158,24 @@ export const skyMat = new THREE.ShaderMaterial({
       c += vec3(0.6, 0.65, 0.75) * (exp(-ang * 30.0) * 0.18 + exp(-ang * 7.0) * 0.05 + exp(-ang * 2.0) * 0.015) * (1.0 - disc);
 
       c = mix(c, cloudCol, cover);
+
+      // chớp: mây loé sáng quanh hướng sét, tia sét ngoằn ngoèo từ chân mây xuống đường chân trời
+      if (wFlash > 0.001) {
+        float fa = acos(clamp(dot(d, flashDir), -1.0, 1.0));
+        c += vec3(0.55, 0.6, 0.78) * wFlash * (0.08 + cover * 0.5) * (0.25 + exp(-fa * 2.2) * 1.8);
+        float faz = atan(flashDir.z, flashDir.x), seed = floor(flashDir.x * 977.0 + flashDir.z * 311.0);
+        float dz = mod(az - faz + 3.14159, 6.28318) - 3.14159;
+        float top = 0.42;
+        float path = (vn(vec2(h * 9.0, seed)) - 0.5) * 0.09 + (vn(vec2(h * 34.0, seed + 5.0)) - 0.5) * 0.025 + (vn(vec2(h * 110.0, seed + 9.0)) - 0.5) * 0.007;
+        float w = abs(dz - path) * cos(asin(clamp(h, -1.0, 1.0)));
+        float px = fwidth(dz) * 1.5 + 6e-4;
+        float core = smoothstep(px, 0.0, w) + exp(-w / 0.006) * 0.35;
+        // nhánh phụ: tách ra ở nửa trên
+        float br = abs(dz - path - (top - h) * 0.25 - (vn(vec2(h * 40.0, seed + 2.0)) - 0.5) * 0.015);
+        core += (smoothstep(px, 0.0, br) * 0.6 + exp(-br / 0.005) * 0.2) * step(top * 0.55, h);
+        float span = step(-0.01, h) * (1.0 - smoothstep(top - 0.03, top, h));
+        c += vec3(0.85, 0.9, 1.0) * core * span * smoothstep(0.35, 0.9, wFlash) * 6.0;
+      }
 
       // núi xa: ba lớp, càng xa càng nhạt vào sương; lớp gần có rặng cây lởm chởm
       vec3 hazeTop = skyCol(vec3(d.x, 0.02, d.z)) + vec3(0.16, 0.095, 0.06) * town * 0.7;
@@ -172,6 +200,11 @@ export const skyMat = new THREE.ShaderMaterial({
       c = mix(c, m3, 1.0 - smoothstep(r3 - aa, r3 + aa, h));
       c = mix(c, m2, 1.0 - smoothstep(r2 - aa, r2 + aa, h));
       c = mix(c, m1, 1.0 - smoothstep(r1 - aa, r1 + aa, h));
+      // sương mù / màn mưa: núi xa chìm dần, chân trời thành một màu xám
+      float vis = clamp(wFog + wRain * 0.45, 0.0, 1.0);
+      vec3 fogSky = vec3(0.052, 0.057, 0.067) + vec3(0.035, 0.026, 0.018) * town;
+      c = mix(c, fogSky, vis * max(exp(-max(h, 0.0) * mix(9.0, 1.5, wFog)), wFog * 0.55) * 0.95);
+      c += vec3(0.4, 0.43, 0.5) * wFlash * vis * exp(-max(h, 0.0) * 4.0) * 0.12;
       gl_FragColor = vec4(c, 1.0);
     }`,
 });
@@ -220,6 +253,7 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
       pts: { value: pts }, nPts: { value: s.pts?.length ?? 0 },
       hole: { value: hole },
       tileA: { value: new THREE.Color(tile[0]) }, tileB: { value: new THREE.Color(tile[1]) },
+      wRain: W.rain, wFlash: W.flash, wWind: W.wind,
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
@@ -227,6 +261,7 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
       uniform vec3 lamps[8]; uniform int nLamps; uniform float foam; uniform float wave; uniform vec2 flow; uniform vec3 spill;
       uniform vec4 lines[4]; uniform int nLines; uniform vec3 pts[6]; uniform int nPts; uniform vec4 hole;
       uniform sampler2D slopes; uniform vec3 tileA; uniform vec3 tileB;
+      uniform float wRain; uniform float wFlash; uniform float wWind;
       varying vec3 vW;
       ${SKY_GLSL}
       ${ENV_GLSL}
@@ -251,6 +286,25 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
         vec3 base = mix(tileA, tileB, n * n) * (0.88 + 0.24 * h21(id + 7.0));
         base = mix(base, (tileA + tileB) * 0.5, fw * 0.6);
         return mix(base, vec3(0.78, 0.8, 0.78), grout * 0.8);
+      }
+      // giọt mưa rơi xuống mặt hồ: mỗi ô một giọt, vòng sóng lan ra rồi tắt (xét cả ô bên cạnh)
+      vec2 rainRings(vec2 p, float sc, float seed, float dens){
+        vec2 q = p / sc, id = floor(q);
+        vec2 g = vec2(0.0);
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 c = id + vec2(float(i), float(j));
+          float h = h21(c + seed);
+          if (h > dens) continue;
+          vec2 o = c + 0.15 + 0.7 * vec2(h21(c + seed + 3.1), h21(c + seed + 7.7));
+          float ph = fract(time * (1.1 + h * 0.6) + h21(c + seed + 1.9));
+          vec2 dv = q - o;
+          float d = length(dv);
+          float r = ph * 1.3;
+          float k = (d - r) * 9.0;
+          float ring = sin(k * 3.14159) * exp(-k * k * 0.6) * (1.0 - ph) * (1.0 - ph);
+          g += (d > 1e-4 ? dv / d : vec2(0.0)) * ring;
+        }
+        return g;
       }
       float wallT(float s, float t, float h, float openNeg, float openPos){
         if (abs(t) < 1e-4) return 1e5;
@@ -310,6 +364,14 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
           float f = fbm(lp * 2.6 + vec2(time * 0.7, -time * 0.55)) * 0.6 + fbm(lp * 7.0 - time * 1.6) * 0.5;
           foamAmt += smoothstep(0.55, 0.88, f) * foam;
         }
+        if (wRain > 0.01) {
+          g += rainRings(P, 0.32, 1.0, 0.25 + wRain * 0.6) * 0.09 * smoothstep(0.0, 0.3, wRain);
+          g += rainRings(P + 0.17, 0.19, 9.0, wRain * 0.7) * 0.06 * smoothstep(0.2, 0.7, wRain);
+          // mưa to: mặt nước lấm tấm hạt nảy
+          g += (vec2(vn(P * 42.0 + time * 9.0), vn(P * 42.0 - time * 8.0 + 4.0)) - 0.5) * 0.08 * wRain * wRain;
+        }
+        // gió lùa: sóng lăn tăn dày hơn
+        g += sl(P / 0.8 + vec2(time * 0.12, time * 0.05) * (1.0 + wWind)) * 0.03 * wWind;
         foamAmt = clamp(foamAmt, 0.0, 1.0);
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 V = normalize(vW - cameraPosition);
@@ -354,6 +416,7 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
         vec3 absorb = exp(-t * vec3(0.95, 0.3, 0.2));
         vec3 scatter = vec3(0.015, 0.11, 0.15) * (0.25 + lk * 0.9);
         lit = lit * absorb + scatter * (1.0 - absorb);
+        refl += vec3(0.45, 0.5, 0.65) * wFlash * 0.35;
         vec3 col = mix(lit, refl, fres);
         // bọt trắng: sáng theo đèn hồ
         vec3 foamCol = vec3(0.7, 0.8, 0.84) * (0.42 + 0.55 * min(lk, 1.5)) + refl * 0.25;

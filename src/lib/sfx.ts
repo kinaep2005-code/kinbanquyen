@@ -106,6 +106,13 @@ function ac(): AudioContext | null {
   return ctx;
 }
 
+/** Ngõ ra âm thanh dùng chung (cho tiếng mưa, sấm ngoài vườn); null khi đang tắt âm thanh hiệu ứng. */
+export function audioOut(): { c: AudioContext; out: AudioNode; noise: AudioBuffer } | null {
+  if (!settings.enabled || !ctx) return null;
+  const c = ac();
+  return c ? { c, out: master, noise } : null;
+}
+
 /** Gọi khi người dùng bấm chuột lần đầu để "mở khóa" âm thanh. */
 export function unlockAudio() {
   ac();

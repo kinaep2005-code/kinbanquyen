@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { HAZE } from "./core";
+import { SHELTER, W } from "./weather";
+import { TIME } from "./water";
 
 /*
  * Vật liệu ngoài trời: PBR (MeshStandardMaterial) nhưng ánh sáng khuếch tán lấy từ giá trị đã nướng
@@ -32,6 +34,10 @@ export type ExtOpts = {
   color?: string;
   /** bề mặt ướt / sáng bóng hơn khi gần mép nước */
   sheen?: number;
+  /** khi mưa ướt: màu sẫm lại bao nhiêu (đá xốp, gỗ, vải sẫm nhiều; kim loại, kính không đổi) */
+  wetDark?: number;
+  /** có đọng vũng nước trên mặt phẳng khi mưa (sàn đá, sàn gỗ, đất) */
+  puddles?: boolean;
 };
 
 export function extMat(o: ExtOpts = {}) {
@@ -52,22 +58,107 @@ export function extMat(o: ExtOpts = {}) {
   m.envMapIntensity = o.env ?? 1;
   ENV.mats.add(m);
   const specK = { value: o.spec ?? 1 };
+  const wetDark = { value: o.wetDark ?? (o.leaf ? 0.82 : (o.metalness ?? 0) > 0.5 ? 1 : 0.62) };
+  const puddle = { value: o.puddles ? 1 : 0 };
   m.onBeforeCompile = (s) => {
     s.uniforms.hazeCol = HAZE_U;
     s.uniforms.homeXZ = HOME_U;
     s.uniforms.specK = specK;
+    s.uniforms.wetDark = wetDark;
+    s.uniforms.puddleOn = puddle;
+    s.uniforms.wWet = W.wet;
+    s.uniforms.wRain = W.rain;
+    s.uniforms.wFlash = W.flash;
+    s.uniforms.wFog = W.fog;
+    s.uniforms.wWind = W.wind;
+    s.uniforms.wTime = TIME;
+    s.uniforms.shelter = SHELTER;
     s.vertexShader =
-      "attribute vec3 bakeLight;\nattribute vec4 bakeDir;\nvarying vec3 vBake;\nvarying vec4 vBakeD;\nvarying vec3 vWPos;\n" +
-      s.vertexShader.replace(
-        "#include <project_vertex>",
-        `#include <project_vertex>
-        vBake = bakeLight;
-        vBakeD = vec4(normalMatrix * bakeDir.xyz, bakeDir.w);
-        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
-      );
+      (o.leaf ? "#define LEAF\n" : "") +
+      "attribute vec3 bakeLight;\nattribute vec4 bakeDir;\nvarying vec3 vBake;\nvarying vec4 vBakeD;\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform float wWind;\nuniform float wTime;\n" +
+      s.vertexShader
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          #ifdef LEAF
+          // lá rung theo gió: mỗi chùm lệch pha theo vị trí, gió mạnh thì lay mạnh và giật từng cơn
+          {
+            float gust = 0.6 + 0.4 * sin(wTime * 0.7 + position.x * 0.05 + position.z * 0.04);
+            float amp = (0.012 + wWind * 0.1 * gust);
+            vec3 q = position;
+            transformed += amp * vec3(sin(wTime * 1.9 + q.x * 0.9 + q.y * 1.3) + 0.6 * wWind, 0.35 * sin(wTime * 2.7 + q.z * 1.1), cos(wTime * 1.6 + q.z * 0.8 + q.y * 1.1));
+          }
+          #endif`,
+        )
+        .replace(
+          "#include <project_vertex>",
+          `#include <project_vertex>
+          vBake = bakeLight;
+          vBakeD = vec4(normalMatrix * bakeDir.xyz, bakeDir.w);
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vWNor = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
     s.fragmentShader =
-      "varying vec3 vBake;\nvarying vec4 vBakeD;\nvarying vec3 vWPos;\nuniform vec3 hazeCol;\nuniform vec2 homeXZ;\nuniform float specK;\n" +
+      "varying vec3 vBake;\nvarying vec4 vBakeD;\nvarying vec3 vWPos;\nvarying vec3 vWNor;\nuniform vec3 hazeCol;\nuniform vec2 homeXZ;\nuniform float specK;\n" +
+      `uniform vec4 shelter[4]; uniform float wetDark; uniform float puddleOn; uniform float wWet; uniform float wRain; uniform float wFlash; uniform float wFog; uniform float wTime;
+      float wh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
+      // gợn tròn của hạt mưa rơi xuống vũng nước: mỗi ô một hạt, vòng sóng lan ra rồi tắt
+      vec2 rainRipple(vec2 p, float t){
+        vec2 g = vec2(0.0);
+        for (int l = 0; l < 2; l++) {
+          vec2 q = p / 0.22 + float(l) * 13.7;
+          vec2 id = floor(q), f = fract(q) - 0.5;
+          float h = wh(id + float(l) * 5.1);
+          vec2 o = (vec2(wh(id + 3.3), wh(id + 8.8)) - 0.5) * 0.5;
+          float ph = fract(t * (0.8 + h * 0.6) + h);
+          vec2 dv = f - o;
+          float d = length(dv);
+          float r = ph * 0.45;
+          float ring = sin((d - r) * 60.0) * exp(-abs(d - r) * 22.0) * (1.0 - ph);
+          g += (d > 1e-3 ? dv / d : vec2(0.0)) * ring;
+        }
+        return g;
+      }
+      float wetK; float puddleK;
+      ` +
       s.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          // ướt mưa: mặt hứng mưa (hướng lên) ướt hơn mặt đứng; vũng nước đọng ở chỗ trũng trên mặt phẳng
+          {
+            float upw = clamp(vWNor.y * 0.6 + 0.55, 0.0, 1.0);
+            wetK = wWet * upw;
+            float flatK = smoothstep(0.86, 0.97, vWNor.y);
+            float pn = wn(vWPos.xz * 0.45) * 0.65 + wn(vWPos.xz * 1.7 + 4.0) * 0.35;
+            puddleK = puddleOn * flatK * smoothstep(0.62, 0.7, pn + wWet * 0.32 - 0.18) * smoothstep(0.35, 0.9, wWet);
+            for (int i = 0; i < 4; i++) {
+              vec4 R = shelter[i];
+              if (vWPos.x > R.x && vWPos.x < R.z && vWPos.z > R.y && vWPos.z < R.w) { wetK = 0.0; puddleK = 0.0; }
+            }
+            diffuseColor.rgb *= mix(1.0, wetDark, wetK);
+            diffuseColor.rgb *= 1.0 - puddleK * 0.35;
+          }`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.22), wetK * (wetDark < 0.99 ? 0.85 : 0.4));
+          roughnessFactor = mix(roughnessFactor, 0.035, puddleK);`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          if (puddleK > 0.001) {
+            // vũng nước: mặt phẳng lặng như gương (che vân đá), lăn tăn gợn mưa
+            vec2 rg = rainRipple(vWPos.xz, wTime) * 0.12 * smoothstep(0.02, 0.3, wRain);
+            vec3 nw = normalize(vec3(-rg.x, 1.0, -rg.y));
+            vec3 nv = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
+            normal = normalize(mix(normal, nv, puddleK));
+          }`,
+        )
         .replace("#include <lights_fragment_begin>", NO_LIGHTS_BEGIN)
         .replace(
           "#include <lights_fragment_end>",
@@ -89,6 +180,8 @@ export function extMat(o: ExtOpts = {}) {
               float spec = (sp + 8.0) / 25.13 * pow(nh, sp) * nl;
               reflectedLight.directSpecular += bk * k * material.specularColor * spec * specK;
             }
+            // chớp giông: ánh trắng xanh từ trên trời soi cả khu vườn trong tích tắc
+            bk += vec3(0.55, 0.62, 0.8) * wFlash * (0.25 + 0.75 * max(vWNor.y, 0.0)) * vBakeD.w;
             iblIrradiance = bk * PI;
             irradiance = vec3(0.0);
             radiance *= vBakeD.w * vBakeD.w;
@@ -97,12 +190,18 @@ export function extMat(o: ExtOpts = {}) {
         )
         .replace(
           "#include <fog_fragment>",
-          `gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol, smoothstep(28.0, 110.0, distance(vWPos.xz, homeXZ)) * 0.72);
+          `{
+            // sương xa; trời sương mù thì sương dày và gần hơn, có cả lớp sương là là mặt đất
+            float dh = distance(vWPos.xz, homeXZ);
+            float hz = smoothstep(mix(28.0, 4.0, wFog), mix(110.0, 50.0, wFog), dh) * mix(0.72, 0.95, wFog);
+            hz = max(hz, wFog * 0.55 * smoothstep(6.0, 30.0, dh) * exp(-max(vWPos.y - 1.0, 0.0) * 0.12));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol + vec3(0.5, 0.55, 0.7) * wFlash * 0.25, hz);
+          }
           // chặn điểm ảnh lỗi (NaN) để không lan vào bản chụp môi trường và hiệu ứng toả sáng
           if (any(isnan(gl_FragColor.rgb)) || any(isinf(gl_FragColor.rgb))) gl_FragColor.rgb = vec3(0.0);`,
         );
   };
-  m.customProgramCacheKey = () => "gardenExt";
+  m.customProgramCacheKey = () => (o.leaf ? "gardenExtLeaf" : "gardenExt");
   return m;
 }
 

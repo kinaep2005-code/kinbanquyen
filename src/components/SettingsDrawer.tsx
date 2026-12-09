@@ -7,6 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { load, save } from "../lib/storage";
 import { ENGINE_SOUNDS, getSfxSettings, setSfxSettings, sfx, type EngineSound } from "../lib/sfx";
+import { WEATHER_MODES, getWeatherMode, setWeatherMode, type WeatherMode } from "../showroom/garage/garden/weather";
+import { getWeatherSound, setWeatherSound } from "../lib/weatherSound";
 
 type Props = {
   open: boolean;
@@ -35,6 +37,8 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
   };
 
   const [introOn, setIntroOn] = useState(() => load<boolean>("cockpit.intro", true));
+  const [weather, setWeather] = useState(getWeatherMode);
+  const [weatherSnd, setWeatherSnd] = useState(getWeatherSound);
   const [soundMsg, setSoundMsg] = useState("");
   const chooseEngine = async () => {
     if (!isTauri) return setSoundMsg("Chỉ chọn được trong app");
@@ -96,6 +100,28 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
             className={`switch ${introOn ? "is-on" : ""}`} onClick={() => { save("cockpit.intro", !introOn); setIntroOn(!introOn); }}>
             <span className="switch-knob" />
           </button>
+        </section>
+
+        <section className="setting setting-col">
+          <div className="setting-row">
+            <div>
+              <div className="setting-title">Thời tiết ngoài vườn</div>
+              <div className="setting-desc">Ngẫu nhiên: tự đổi vài phút một lần giữa trời quang, nhiều mây, mưa phùn, mưa to, giông sét, sương mù</div>
+            </div>
+          </div>
+          <div className="setting-actions setting-fx">
+            <select className="select" style={{ flex: 1 }} aria-label="Thời tiết" value={weather}
+              onChange={(e) => { const m = e.target.value as WeatherMode; setWeatherMode(m); setWeather(m); }}>
+              {WEATHER_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </div>
+          <div className="setting-row" style={{ marginTop: 10 }}>
+            <div className="setting-desc">Tiếng mưa rơi, gió, sấm (theo âm lượng hiệu ứng)</div>
+            <button role="switch" aria-checked={weatherSnd} aria-label="Tiếng mưa, sấm"
+              className={`switch ${weatherSnd ? "is-on" : ""}`} onClick={() => { setWeatherSound(!weatherSnd); setWeatherSnd(!weatherSnd); }}>
+              <span className="switch-knob" />
+            </button>
+          </div>
         </section>
 
         <section className="setting setting-col">

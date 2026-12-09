@@ -29,6 +29,7 @@ export type GardenData = {
   bmin: THREE.Vector3;
   bmax: THREE.Vector3;
   center: THREE.Vector3;
+  shelters: [number, number, number, number][];
 };
 
 const LIME = "#d3cdc0";
@@ -884,6 +885,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     bmin: V(XL - 9, -1.6, ZA - 1),
     bmax: V(WX + 1, 14, ZB + 1),
     center: HOME.clone(),
+    // mái che: gara, cánh nhà (kể cả sàn tầng trên đua ra), mái hiên trước cửa trượt
+    shelters: [[XL - 0.3, Z0 - 0.3, X + 0.3, Z1 + 0.3], [WX0 - 0.1, WZ0 - 1.85, WX1 + 0.1, WZ1 + 0.3]],
   };
 }
 
