@@ -1627,7 +1627,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
           const R = (g: THREE.BufferGeometry) => Q(g);
           const top = CEIL - FL;
           B.plain.add(R(box(-0.8, 1.95, 0.5, 0.8, 1.99, 0.56, 1)), "#151517", { ray: false });
-          glow(R(box(-0.78, 1.938, 0.508, 0.78, 1.942, 0.552, 1)), [3.2, 2.7, 2.1]);
+          glow(R(box(-0.78, 1.93, 0.508, 0.78, 1.942, 0.552, 1)), [3.2, 2.7, 2.1]);
           for (const sx of [-0.7, 0.7]) B.dark.add(R(new THREE.CylinderGeometry(0.0025, 0.0025, top - 1.99, 5).translate(sx, (top + 1.99) / 2, 0.53)), "#111", { ray: false });
           const lp = new THREE.Vector3(0, 1.8, 0.55).applyMatrix4(DM).applyMatrix4(w.M);
           up(lp.x, lp.y, lp.z, 0.9, WARM, 2.6, V(0, -1, 0), 0.1);
