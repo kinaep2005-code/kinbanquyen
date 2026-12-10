@@ -402,7 +402,7 @@ export default function App() {
     if (anyOpen) sfx.open();
   }, [anyOpen, panel]);
 
-  // đang đi dạo bằng W A S D: ẩn bảng game, tắt phím chọn / mở game
+  // ra khỏi gara (đi dạo W A S D, bay trên cao): ẩn bảng game, tắt phím chọn / mở game
   const [walking, setWalking] = useState(false);
 
   // Bàn phím: ← → chọn, Enter mở
@@ -477,10 +477,10 @@ export default function App() {
 
         <div className="hint" key={walking ? "walk" : query && filtered.length === 0 ? "nf" : "hint"}>
           {walking
-            ? "W A S D: đi · kéo chuột: nhìn quanh · trỏ chuột vào xe: bật đèn · bấm vào xe: về lại xe và bảng game · Esc: thoát đi dạo"
+            ? "W A S D: đi · kéo chuột: nhìn quanh · Space: bay lên / hạ xuống · trỏ chuột vào xe: bật đèn · bấm vào xe: về lại xe và bảng game · Esc: về gara"
             : query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
-            : "Kéo chuột: xoay camera · chuột phải: dời · lăn chuột: gần xa · W A S D: đi dạo quanh biệt thự · bấm xe: tới xe đó · Esc: toàn cảnh · nháy đúp / Enter: mở"}
+            : "Kéo chuột: xoay camera · chuột phải: dời · lăn chuột: gần xa · W A S D: đi dạo quanh biệt thự · Space: bay lên nhìn toàn cảnh · bấm xe: tới xe đó · Esc: toàn cảnh · nháy đúp / Enter: mở"}
         </div>
 
         <MiniPlayer music={music} onOpen={() => setPanel(panel === "music" ? null : "music")} />

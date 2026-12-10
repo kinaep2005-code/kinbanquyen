@@ -88,6 +88,27 @@ export function Ceiling({ room }: { room: Room }) {
   const dl = useMemo(() => downlights(room), [room]);
   return (
     <>
+      {/* mái bằng phía trên trần (thấy khi bay lên nhìn toàn cảnh): sàn mái sỏi, tường chắn mái mỏng, khối máy lạnh */}
+      <mesh position={[cx, CEIL + 0.22, cz]}>
+        <boxGeometry args={[w + 0.36, 0.4, d + 0.36]} />
+        <meshStandardMaterial color="#232426" roughness={0.85} />
+      </mesh>
+      <mesh position={[cx, CEIL + 0.425, cz]} rotation-x={-Math.PI / 2}>
+        <planeGeometry args={[w - 0.2, d - 0.2]} />
+        <meshStandardMaterial color="#5d5a55" roughness={1} />
+      </mesh>
+      {([[0, -1], [0, 1], [-1, 0], [1, 0]] as const).map(([sx, sz], i) => (
+        <mesh key={i} position={[cx + (sx * (w + 0.24)) / 2, CEIL + 0.55, cz + (sz * (d + 0.24)) / 2]}>
+          <boxGeometry args={[sx ? 0.12 : w + 0.36, 0.3, sz ? 0.12 : d + 0.36]} />
+          <meshStandardMaterial color="#1b1c1e" roughness={0.6} metalness={0.3} />
+        </mesh>
+      ))}
+      {[-0.28, 0.28].map((f, i) => (
+        <group key={i} position={[cx + f * w, CEIL + 0.43, cz - d * 0.3]}>
+          <mesh position-y={0.45}><boxGeometry args={[1.6, 0.9, 1.1]} /><meshStandardMaterial color="#9a9c9f" roughness={0.45} metalness={0.5} /></mesh>
+          <mesh position-y={0.91} rotation-x={-Math.PI / 2}><circleGeometry args={[0.36, 24]} /><meshStandardMaterial color="#2c2d30" roughness={0.6} /></mesh>
+        </group>
+      ))}
       <mesh rotation-x={Math.PI / 2} position={[cx, CEIL, cz]}>
         <planeGeometry args={[w, d]} />
         <meshStandardMaterial ref={plaster} color="#f1efeb" emissive="#e9e6e0" emissiveIntensity={0.3} roughness={0.95} />

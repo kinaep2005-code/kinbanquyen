@@ -93,12 +93,22 @@ const copyOrbit = (to: Orbit, from: Orbit) => {
 
 /** Bộ điều khiển camera dùng chung giữa cảnh và các thao tác chuột / phím. */
 /** walk: đang đi dạo bằng WASD — camera ở tầm mắt, kéo chuột là quay đầu nhìn quanh (góc nhìn thứ nhất) */
-type Cam = { cur: Orbit; goal: Orbit; free: boolean; speed: number; walk: boolean };
+/** fly: đang bay trên cao nhìn toàn cảnh (Space); back: chỗ cũ để Space lần nữa hạ về */
+type Cam = { cur: Orbit; goal: Orbit; free: boolean; speed: number; walk: boolean; fly: boolean; back: { goal: Orbit; walk: boolean } | null; land?: boolean };
 const EYE = 1.6;
 const WALK_DIST = 0.12;
 const WALK_EL_MIN = -0.95;
 /** phạm vi đi dạo: trong khuôn viên biệt thự (gara, hai sân trong, các dãy nhà, sân trước, mép hồ) */
 const walkBounds = (r: Room) => ({ x0: r.x0 - 7.4, x1: r.x1 + 2.9, z0: r.z0 - 11.4, z1: r.z1 + 18.4 });
+/** bay trên cao: góc ngẩng, khoảng cách tới điểm nhìn */
+const FLY_EL_MIN = 0.3;
+const FLY_DIST = 68;
+const FLY_DIST_MIN = 14;
+const FLY_DIST_MAX = 110;
+function aerialOf(r: Room, az: number): Orbit {
+  const wb = walkBounds(r);
+  return { target: new THREE.Vector3((wb.x0 + wb.x1) / 2, 0, (wb.z0 + wb.z1) / 2), az, el: 0.85, dist: FLY_DIST };
+}
 
 /* ---------- một chỗ trưng bày ---------- */
 type SlotProps = {
@@ -306,7 +316,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   if (!cam.current) {
     const start = sel ? focusOf(sel) : overviewOf(room);
     const cur = { ...start, target: start.target.clone() };
-    cam.current = { cur, goal: { ...start, target: start.target.clone() }, free: false, speed: 2.4, walk: false };
+    cam.current = { cur, goal: { ...start, target: start.target.clone() }, free: false, speed: 2.4, walk: false, fly: false, back: null };
   }
   const focus = (s: Spot | undefined) => {
     if (!s) return;
@@ -314,6 +324,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     copyOrbit(c.goal, focusOf(s));
     c.free = false;
     c.walk = false;
+    c.fly = false;
+    c.back = null;
     c.speed = 2.4;
   };
   const selKey = sel ? `${sel.x}|${sel.z}` : "";
@@ -396,9 +408,10 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
         // xoay quanh điểm đang nhìn (cả đích lẫn vị trí hiện tại → tay kéo tới đâu camera theo tới đó)
         // đi dạo: quay đầu tại chỗ (chậm hơn một chút, nhìn lên được); bình thường: xoay quanh điểm nhìn
         const kx = c.walk ? 0.0042 : 0.0062, ky = c.walk ? 0.0032 : 0.0042;
+        const lo = c.walk ? WALK_EL_MIN : c.fly ? FLY_EL_MIN : EL_MIN;
         for (const o of [c.goal, c.cur]) {
           o.az -= dx * kx;
-          o.el = THREE.MathUtils.clamp(o.el + dy * ky, c.walk ? WALK_EL_MIN : EL_MIN, EL_MAX);
+          o.el = THREE.MathUtils.clamp(o.el + dy * ky, lo, EL_MAX);
         }
       } else {
         fwd.set(-Math.sin(c.cur.az), 0, -Math.cos(c.cur.az));
@@ -423,6 +436,11 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       e.stopPropagation(); // không để lăn chuột đổi game
       e.preventDefault();
       if (blocked.current) return;
+      if (c.fly) {
+        c.goal.dist = THREE.MathUtils.clamp(c.goal.dist * Math.exp(e.deltaY * 0.0011), FLY_DIST_MIN, FLY_DIST_MAX);
+        c.speed = Math.max(c.speed, 4);
+        return;
+      }
       if (c.walk) {
         // đang đi dạo: lăn chuột tới = bước tới, lăn lùi = thoát ra góc nhìn quanh
         if (e.deltaY < 0) {
@@ -448,10 +466,37 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || blocked.current) return;
       const k = e.key.toLowerCase();
       if (["w", "a", "s", "d"].includes(k)) keys.current.add(k);
+      // Space: bay lên cao nhìn toàn cảnh biệt thự; bấm lần nữa hạ về chỗ cũ
+      if (e.code === "Space" && !document.querySelector(".is-open, [role=dialog]")) {
+        e.preventDefault();
+        if ((e.target as HTMLElement).tagName === "BUTTON") (e.target as HTMLElement).blur();
+        if (e.repeat) return;
+        if (!c.fly) {
+          c.back = { goal: { ...c.goal, target: c.goal.target.clone() }, walk: c.walk };
+          copyOrbit(c.goal, aerialOf(roomRef.current, c.cur.az));
+          c.fly = true;
+          c.walk = false;
+          c.free = true;
+          c.speed = 1.3;
+        } else {
+          const b = c.back;
+          c.fly = false;
+          c.back = null;
+          c.land = true;
+          if (b) {
+            copyOrbit(c.goal, b.goal);
+            c.walk = b.walk;
+          } else copyOrbit(c.goal, overviewOf(roomRef.current));
+          c.free = true;
+          c.speed = 1.6;
+        }
+      }
       if (k === "escape" && !document.querySelector(".is-open, [role=dialog]")) {
         copyOrbit(c.goal, overviewOf(roomRef.current));
         c.free = true;
         c.walk = false;
+        c.fly = false;
+        c.back = null;
         c.speed = 2;
       }
     };
@@ -486,14 +531,16 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const lastLaunch = useRef(false);
   const walkWas = useRef(false);
+  const reportRoam = (v: boolean) => {
+    if (v === walkWas.current) return;
+    walkWas.current = v;
+    setWalking(v);
+    onWalk?.(v);
+  };
   useFrame((_, dt) => {
     const c = cam.current!;
     const r = room;
-    if (c.walk !== walkWas.current) {
-      walkWas.current = c.walk;
-      setWalking(c.walk);
-      onWalk?.(c.walk);
-    }
+    if (introClock !== null || launch) reportRoam(false);
     // đèn phòng
     if (introClock !== null) {
       const t = introTime(introClock);
@@ -565,7 +612,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
 
     // WASD: đi dạo theo hướng đang nhìn; lần bấm đầu camera hạ xuống tầm mắt (góc nhìn thứ nhất)
     const K = keys.current;
-    if (K.size && !c.walk) {
+    if (K.size && !c.walk && !c.fly) {
       c.walk = true;
       c.free = true;
       c.speed = 3;
@@ -582,7 +629,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       if (K.has("d")) mv.add(right);
       if (K.has("a")) mv.sub(right);
       if (mv.lengthSq()) {
-        mv.normalize().multiplyScalar(dt * (c.walk ? 2.8 : 3.6));
+        mv.normalize().multiplyScalar(dt * (c.fly ? c.cur.dist * 0.5 : c.walk ? 2.8 : 3.6));
         c.goal.target.add(mv);
         c.cur.target.add(mv);
         c.free = true;
@@ -591,6 +638,12 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     // giữ điểm nhìn trong phòng; đi dạo thì trong khuôn viên biệt thự
     const wb = walkBounds(r);
     const clampT = (v: THREE.Vector3) => {
+      if (c.fly) {
+        v.x = THREE.MathUtils.clamp(v.x, wb.x0 - 10, wb.x1 + 10);
+        v.z = THREE.MathUtils.clamp(v.z, wb.z0 - 10, wb.z1 + 10);
+        v.y = 0;
+        return;
+      }
       if (c.walk) {
         v.x = THREE.MathUtils.clamp(v.x, wb.x0, wb.x1);
         v.z = THREE.MathUtils.clamp(v.z, wb.z0, wb.z1);
@@ -615,8 +668,13 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     c.cur.dist = THREE.MathUtils.damp(c.cur.dist, c.goal.dist, sp, dt);
     if (away < 0.05) c.speed = THREE.MathUtils.damp(c.speed, 6, 2, dt);
     const lift = Math.min(0.32, away * 0.035);
-    fromOrbit({ ...c.cur, el: Math.min(EL_MAX, c.cur.el + (c.walk ? 0 : lift)) }, pos);
-    if (c.walk) {
+    fromOrbit({ ...c.cur, el: Math.min(EL_MAX, c.cur.el + (c.walk || c.fly ? 0 : lift)) }, pos);
+    // đang bay lên / hạ xuống: camera đã ra ngoài gara nhưng chưa tới chỗ → không bó vào phòng
+    if (c.land && Math.abs(c.cur.dist - c.goal.dist) < 0.3 && away < 0.3) c.land = false;
+    const flying = c.fly || !!c.land || c.cur.dist > DIST_MAX + 1;
+    if (flying) {
+      pos.y = Math.max(pos.y, 0.6);
+    } else if (c.walk) {
       // đi dạo: camera theo sát điểm nhìn trong khuôn viên, không chui xuống đất
       pos.x = THREE.MathUtils.clamp(pos.x, wb.x0 - 0.3, wb.x1 + 0.3);
       pos.z = THREE.MathUtils.clamp(pos.z, wb.z0 - 0.3, wb.z1 + 0.3);
@@ -629,6 +687,9 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     }
     camera.position.copy(pos);
     camera.lookAt(c.cur.target);
+    // ra khỏi gara (đi dạo, bay trên cao, hay camera đang ở ngoài vách kính) → ẩn bảng game, đèn theo chuột
+    const out = pos.x < r.x0 - 0.2 || pos.x > r.x1 + 0.2 || pos.z < r.z0 - 0.2 || pos.z > r.z1 + 0.2;
+    reportRoam(c.walk || c.fly || out);
   });
 
   // ---- chọn xe ----
@@ -721,7 +782,7 @@ type Props = {
   intro: boolean;
   onIntroStart?: (at: number) => void;
   onIntroEnd?: () => void;
-  /** báo khi bắt đầu / thôi đi dạo bằng W A S D */
+  /** báo khi ra khỏi gara (đi dạo W A S D, bay trên cao bằng Space) / quay lại gara */
   onWalk?: (walking: boolean) => void;
 };
 
