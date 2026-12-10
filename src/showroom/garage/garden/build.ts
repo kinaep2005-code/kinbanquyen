@@ -177,6 +177,33 @@ export async function buildGarden(room: Room): Promise<GardenData> {
 
   /* ================= đá lát ================= */
   /** lát từng phiến đá (mạch so le), dưới là lớp vữa ron sẫm */
+  /** giường đôi cao cấp. M: gốc tại chân tường đầu giường, +z hướng về cuối giường.
+   *  vách ốp nan gỗ óc chó có LED hắt, đầu giường bọc nệm chần sọc, khung bọc vải trên chân lùi (giường như lơ lửng),
+   *  nệm, chăn phủ rủ hai bên, mép chăn gập, khăn phủ chân giường, gối lớn + gối ngủ + gối trang trí */
+  const luxBed = (M: THREE.Matrix4, accent: string) => {
+    const P0 = (g: THREE.BufferGeometry) => worldUV(g.applyMatrix4(M));
+    const UPH = "#cdc3b4", DUV = "#ece8e1", soft = { ray: false, dirK: 0.35 } as const;
+    B.fabric.add(P0(box(-2.1, 0, 0, 2.1, 2.7, 0.01, 1)), "#2c2825", { ray: false, dirK: 0.2 });
+    for (let x = -2.1; x < 2.09; x += 0.07) B.teakDark.add(P0(box(x + 0.012, 0, 0.01, x + 0.058, 2.7, 0.035, 1)), "#a27856", { ray: false, vary: 0.04 });
+    glow(box(-2.1, 2.7, 0, 2.1, 2.712, 0.035, 1).applyMatrix4(M), [2.2, 1.7, 1.1]);
+    const lp = new THREE.Vector3(0, 2.5, 0.3).applyMatrix4(M);
+    up(lp.x, lp.y, lp.z, 0.55, WARM, 2.6, V(0, -1, 0), 0.1);
+    for (let i = 0; i < 9; i++) B.fabric.add(P0(rbox(0.226, 0.82, 0.1, 0.045, 3).translate(-1.05 + 0.1167 + i * 0.2333, 0.95, 0.09)), UPH, soft);
+    B.dark.add(box(-0.85, 0, 0.25, 0.85, 0.09, 2.1, 1).applyMatrix4(M), "#141210", { ray: false });
+    B.fabric.add(P0(rbox(2.0, 0.27, 2.12, 0.05, 3).translate(0, 0.225, 1.2)), UPH, soft);
+    B.fabric.add(P0(rbox(1.92, 0.22, 2.02, 0.07, 3).translate(0, 0.46, 1.19)), "#f3f0ea", soft);
+    B.fabric.add(P0(rbox(2.0, 0.07, 1.62, 0.03, 3).translate(0, 0.6, 1.43)), DUV, soft);
+    for (const sx of [-1, 1]) B.fabric.add(P0(rbox(0.035, 0.3, 1.62, 0.015).translate(sx * 1.0, 0.47, 1.43)), DUV, soft);
+    B.fabric.add(P0(rbox(2.04, 0.3, 0.035, 0.015).translate(0, 0.47, 2.25)), DUV, soft);
+    B.fabric.add(P0(rbox(2.0, 0.1, 0.34, 0.045, 3).translate(0, 0.64, 0.8)), "#f6f4f0", soft);
+    B.fabric.add(P0(rbox(2.06, 0.035, 0.52, 0.014, 2).translate(0, 0.65, 1.88)), accent, soft);
+    for (const sx of [-1, 1]) B.fabric.add(P0(rbox(0.03, 0.34, 0.52, 0.012).translate(sx * 1.035, 0.49, 1.88)), accent, soft);
+    for (const sx of [-0.47, 0.47]) {
+      B.fabric.add(P0(pillow(0.66, 0.62, 0.2).rotateX(-0.22).translate(sx, 0.92, 0.3)), "#e6e0d5", soft);
+      B.fabric.add(P0(pillow(0.7, 0.44, 0.17).rotateX(-0.55).translate(sx, 0.76, 0.54)), "#f7f5f1", soft);
+    }
+    B.fabric.add(P0(pillow(0.5, 0.3, 0.14).rotateX(-0.6).translate(0, 0.74, 0.7)), accent, soft);
+  };
   const pave = (x0: number, x1: number, z0: number, z1: number, y = 0, o: { L?: number; W?: number; skip?: (x: number, z: number) => boolean; alongZ?: boolean } = {}) => {
     const SL = o.L ?? 1.2, SW = o.W ?? 0.6, J = 0.006;
     B.dark.add(box(x0, y - 0.3, z0, x1, y - 0.01, z1, 3), "#4a4640", { ray: false });
@@ -719,11 +746,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     olive(k, WX1 - 2.3, 0.6, WZ0 + 0.8, 0.7, 4712);
     // tầng trên: phòng ngủ (giường, đầu giường gỗ, đèn ngủ), rèm voan kéo một nửa
     const BX = cx + 2.5, BZ = WZ1 - 0.25, FY = 3.725;
-    B.teakDark.add(worldUV(box(BX - 1.35, FY, BZ - 0.08, BX + 1.35, FY + 1.25, BZ, 1)), "#6b4a33", { vary: 0.04 });
-    B.fabric.add(worldUV(rbox(1.9, 0.32, 2.1, 0.06, 3).translate(BX, FY + 0.28, BZ - 1.15)), "#ebe6dc", { ray: false, dirK: 0.3 });
-    B.fabric.add(worldUV(rbox(1.96, 0.08, 1.3, 0.04, 3).translate(BX, FY + 0.46, BZ - 1.55)), "#8c9aa4", { ray: false, dirK: 0.3 });
-    for (const sx of [-0.45, 0.45]) B.fabric.add(worldUV(pillow(0.62, 0.38, 0.16).rotateX(-0.3).translate(BX + sx, FY + 0.6, BZ - 0.35)), "#f2eee6", { ray: false, dirK: 0.3 });
-    place(k, "throw_pillows_01", BX, FY + 0.5, BZ - 0.6, Math.PI, 0.8);
+    luxBed(at(BX, FY, BZ, Math.PI), "#6d7d5f");
     for (const sx of [-1.65, 1.65]) {
       const st = place(k, "side_table_01", BX + sx, FY, BZ - 0.3, 0, 0.95);
       const ty = FY + (st ? st.y : 0.52);
@@ -889,6 +912,13 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         wup(w, u, H0 - 0.3, D / 2, 1.0, WARM, 6.5, V(0, -1, 0), -0.3);
         wup(w, u, CEIL - 0.3, (D + 1.2) / 2, 0.8, WARM, 6, V(0, -1, 0), -0.3);
       }
+      // trần tầng trên: khe gió điều hoà âm trần, đầu báo khói
+      for (let u = u0 + 2.4; u < u1 - 1; u += 4.8) {
+        B.dark.add(wb(w, u - 0.6, CEIL - 0.004, D - 1.3, u + 0.6, CEIL, D - 1.22, 1), "#1b1b1c", { ray: false });
+        for (const dv of [-0.025, 0.025]) B.plain.add(wb(w, u - 0.6, CEIL - 0.006, D - 1.26 + dv - 0.004, u + 0.6, CEIL - 0.004, D - 1.26 + dv + 0.004, 1), "#e8e6e1", { ray: false });
+        const sp = P(w, u + 1.2, 0, D / 2 + 0.5);
+        B.plain.add(new THREE.CylinderGeometry(0.06, 0.065, 0.035, 20).translate(sp.x, CEIL - 0.018, sp.z), "#f2f1ee", { ray: false });
+      }
       for (let u = u0 + 2; u < u1 - 1; u += 4) {
         wup(w, u, 1.7, D / 2, 0.5, WARM, 6.5);
         wup(w, u, 5.1, (D + 1.2) / 2, 0.4, WARM, 5.5);
@@ -901,14 +931,9 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         B.fabric.add(worldUV(new THREE.CylinderGeometry(0.05, 0.05, y1 - y0, 8, 1, true).scale(1, 1, 0.6).applyMatrix4(wm(w, u, (y0 + y1) / 2, v))), "#f0ebe2", { ray: false, dirK: 0.3 });
     };
     /** giường đôi: đầu giường gỗ sát tường sau, nệm, chăn, gối; hai tab đầu giường (mẫu thật) + đèn ngủ */
-    const bed = (w: Wing, u: number, y: number) => {
+    const bed = (w: Wing, u: number, y: number, accent = "#7d8f9c") => {
       const vb = w.D - 0.25;
-      const m = (dv: number, dy = 0) => wm(w, u, y + dy, vb - dv, 0);
-      B.teakDark.add(worldUV(rbox(2.7, 1.25, 0.08, 0.02).translate(0, 0.625, 0).applyMatrix4(m(0.04))), "#6b4a33", { vary: 0.04 });
-      B.fabric.add(worldUV(rbox(1.9, 0.32, 2.1, 0.06, 3).translate(0, 0.28, 0).applyMatrix4(m(1.15))), "#ebe6dc", { ray: false, dirK: 0.3 });
-      B.fabric.add(worldUV(rbox(1.96, 0.08, 1.3, 0.04, 3).translate(0, 0.46, 0).applyMatrix4(m(1.55))), "#8c9aa4", { ray: false, dirK: 0.3 });
-      for (const sx of [-0.45, 0.45]) B.fabric.add(worldUV(pillow(0.62, 0.38, 0.16).rotateX(-0.3).translate(sx, 0.6, 0).applyMatrix4(m(0.35))), "#f2eee6", { ray: false, dirK: 0.3 });
-      wplace(w, "throw_pillows_01", u, y + 0.5, vb - 0.6, Math.PI, 0.8);
+      luxBed(wm(w, u, y, vb, 0), accent);
       for (const su of [-1.65, 1.65]) {
         const st = wplace(w, "side_table_01", u + su, y, vb - 0.3, 0, 0.95);
         const p = P(w, u + su, 0, vb - 0.3);
@@ -979,6 +1004,12 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         hinge.setPosition(ax === "u" ? c : d0 + 0.05, y0 + 0.01, ax === "u" ? -(d0 + 0.05) : -c);
         B.paint.add(toW(w, box(0, 0, -0.02, wd, H, 0.02, 1).applyMatrix4(hinge)), DOORC, { ray: false });
         for (const sz of [-1, 1]) B.metal.add(toW(w, box(wd - 0.2, 1.02, sz * 0.025 - 0.006, wd - 0.06, 1.04, sz * 0.025 + 0.006, 1).applyMatrix4(hinge)), "#222224");
+        // công tắc đèn cạnh cửa, hai mặt vách
+        for (const sd of [-1, 1]) {
+          const f = c + sd * (T + 0.004), sw = d1 + 0.16;
+          B.gloss.add(ax === "u" ? wb(w, f - 0.004, y0 + 1.06, sw - 0.04, f + 0.004, y0 + 1.14, sw + 0.04, 1) : wb(w, sw - 0.04, y0 + 1.06, f - 0.004, sw + 0.04, y0 + 1.14, f + 0.004, 1), "#f4f3ef", { ray: false });
+          B.dark.add(ax === "u" ? wb(w, f - 0.006, y0 + 1.098, sw - 0.025, f + 0.006, y0 + 1.102, sw + 0.025, 1) : wb(w, sw - 0.025, y0 + 1.098, f - 0.006, sw + 0.025, y0 + 1.102, f + 0.006, 1), "#9a9893", { ray: false });
+        }
         s0 = d1;
       }
       piece(s0, a1);
@@ -1007,6 +1038,13 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         B.metal.add(P0(new THREE.CylinderGeometry(0.02, 0.02, 0.004, 16).translate(x, 0.872, 0.27)), "#c9c9cb");
         B.metal.add(P0(new THREE.CylinderGeometry(0.011, 0.011, 0.17, 10).rotateX(Math.PI / 2).translate(x, 1.12, 0.085)), "#d4d4d6");
       }
+      // chai xà phòng, khay, khăn cuộn trên mặt đá; thảm chân trước tủ
+      B.gloss.add(P0(new THREE.CylinderGeometry(0.032, 0.034, 0.16, 16).translate(wdt / 2 - 0.12, 0.93, 0.12)), "#e9e4dc", { ray: false });
+      B.metal.add(P0(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 8).translate(wdt / 2 - 0.12, 1.035, 0.12)), "#2a2a2c");
+      B.metal.add(P0(box(wdt / 2 - 0.13, 1.055, 0.12, wdt / 2 - 0.07, 1.065, 0.13, 1)), "#2a2a2c");
+      B.gloss.add(P0(new THREE.CylinderGeometry(0.026, 0.028, 0.12, 14).translate(wdt / 2 - 0.2, 0.91, 0.1)), "#3f4a44", { ray: false });
+      for (let i = 0; i < 3; i++) B.fabric.add(worldUV(P0(new THREE.CylinderGeometry(0.045, 0.045, 0.26, 14).rotateZ(Math.PI / 2).translate(-wdt / 2 + 0.2, 0.895 + (i === 2 ? 0.08 : 0), 0.14 + (i === 2 ? 0.045 : i * 0.09)))), "#f1ede6", { ray: false, dirK: 0.3 });
+      B.fabric.add(worldUV(P0(rbox(0.8, 0.012, 0.5, 0.005).translate(0, 0.006, 0.85))), "#d8d2c6", { ray: false, dirK: 0.3 });
       // gương: đèn LED hắt sau lưng tạo viền sáng
       glow(P0(box(-wdt / 2 + 0.03, 1.2, 0.004, wdt / 2 - 0.03, 2.12, 0.008, 1)), [2.4, 2.0, 1.5]);
       B.metal.add(P0(box(-wdt / 2 + 0.06, 1.23, 0.008, wdt / 2 - 0.06, 2.09, 0.022, 1)), "#e1e5e7");
@@ -1185,7 +1223,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       wplace(w, "Ottoman_01", 4.4, FL, 2.4, 0.2, 0.8);
       rugW(w, 3.3, 1.6, 5.5, 3.4, FL);
       // phòng ngủ master
-      bed(w, 8.4, FL);
+      bed(w, 8.4, FL, "#9a5b3f");
       wplace(w, "Ottoman_01", 8.0, FL, 5.55, 0, 0.62);
       wplace(w, "Ottoman_01", 8.8, FL, 5.55, 0, 0.62);
       curtain(w, 3.4, 4.7, FL, CEIL, 1.45);
@@ -1197,7 +1235,6 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       rugW(w, lu - 2, D - 3.4, lu + 2, D - 0.5, FL);
       floorLamp(w, lu + 1.7, FL, D - 0.6);
       wplace(w, "potted_plant_01", lu - 2.0, FL, D - 0.8, 0.2, 0.9);
-      shelf(w, XL - 2.5, XL + 1.0, FL, 5);
     }
     /* ---- dãy trái: sảnh vào, phòng khách nhỏ, tủ rượu sáng đèn; tầng trên phòng ngủ khách ---- */
     {
@@ -1244,11 +1281,11 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       vanity(w, lm(-4.2, FL, D - 0.265, 0), 1.0, 1);
       shower(w, -3.5, -2.46, 2.51, D - 0.25, FL, [["u", -3.5, 3.15, D - 0.25]]);
       // phòng ngủ 2
-      bed(w, -9.1, FL);
+      bed(w, -9.1, FL, "#5d7184");
       curtain(w, -Z1 + 1.5, -Z1 + 2.8, FL, CEIL, 1.45);
       wplace(w, "modern_arm_chair_01", -Z1 + 0.8, FL, 2.0, Math.PI * 0.75);
       // phòng ngủ 3
-      bed(w, 8.7, FL);
+      bed(w, 8.7, FL, "#8b8b5c");
       curtain(w, 5.4, 6.6, FL, CEIL, 1.45);
       wplace(w, "mid_century_lounge_chair", 11.6, FL, 2.0, -Math.PI * 0.8);
       floorLamp(w, 12.05, FL, 1.55);
@@ -1405,11 +1442,201 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       wplace(w, "mid_century_lounge_chair", XL - 5.6, FL, 1.8, -Math.PI * 0.12);
       wplace(w, "side_table_01", XL - 6.4, FL, 1.7, 0, 0.85);
       floorLamp(w, XL - 7.8, FL, 2.8);
-      wplace(w, "drawer_cabinet", XL - 3.2, FL, D - 0.55, 0, 0.95);
       wplace(w, "potted_plant_01", XL - 7.6, FL, D - 0.7, 1.1);
       bathtub(w, 2.95, FL, 5.85, Math.PI / 2); // bồn tắm trong phòng tắm master
-      desk(w, -9.4, FL);
-      artW(w, -9.4, FL + 1.75, 1.0, 0.75, "#4d6b5a");
+      /* ---- phòng máy tính / phòng làm việc (tầng trên dãy sau, u -14.4..-8.4) ---- */
+      {
+        const vb = D - 0.25;
+        // vách sơn sang phòng bi-a (cửa gỗ), vách kính khung đen sang phòng sinh hoạt (cửa kính)
+        wall(w, "u", -14.4, 1.21, vb, FL, CEIL, [[2.0, 2.9, 1.15]]);
+        {
+          const c = -8.4, a0 = 1.21, a1 = vb, y0 = FL, y1 = CEIL, d0 = 4.6, d1 = 5.5, ang = -1.2;
+          const bx = (s0: number, e0: number, ya: number, yb: number, t = 0.025) => wb(w, c - t, ya, s0, c + t, yb, e0, 1);
+          const gl = (s0: number, e0: number, ya: number, yb: number) => k.glass.push(wb(w, c - 0.005, ya, s0, c + 0.005, yb, e0, 20));
+          B.plain.add(bx(a0, a1, y0, y0 + 0.04), FRAME, { ray: false });
+          B.plain.add(bx(a0, a1, y1 - 0.04, y1), FRAME, { ray: false });
+          const run = (s0: number, e0: number) => {
+            const n = Math.max(1, Math.round((e0 - s0) / 1.0));
+            for (let i = 0; i <= n; i++) { const m = s0 + ((e0 - s0) * i) / n; B.plain.add(bx(m - 0.02, m + 0.02, y0, y1), FRAME, { ray: false }); }
+            gl(s0, e0, y0 + 0.04, y1 - 0.04);
+          };
+          run(a0, d0);
+          run(d1, a1);
+          B.plain.add(bx(d0, d1, y0 + DOOR_H, y0 + DOOR_H + 0.04), FRAME, { ray: false });
+          gl(d0, d1, y0 + DOOR_H + 0.04, y1 - 0.04);
+          // cánh cửa kính khung đen, tay nắm thanh dài hai mặt
+          const wd = d1 - d0 - 0.06, H = DOOR_H - 0.03;
+          const hinge = new THREE.Matrix4().makeRotationY(Math.PI / 2 + ang).setPosition(c, y0 + 0.01, -(d0 + 0.03));
+          const L = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(hinge));
+          for (const [x0, y0b, x1, y1b] of [[0, 0, 0.04, H], [wd - 0.04, 0, wd, H], [0, 0, wd, 0.07], [0, H - 0.04, wd, H]])
+            B.plain.add(L(box(x0, y0b, -0.02, x1, y1b, 0.02, 1)), FRAME, { ray: false });
+          k.glass.push(L(box(0.04, 0.07, -0.004, wd - 0.04, H - 0.04, 0.004, 20)));
+          for (const sz of [-1, 1]) {
+            B.metal.add(L(new THREE.CylinderGeometry(0.012, 0.012, 0.8, 10).translate(wd - 0.12, 1.1, sz * 0.06)), "#1e1e20");
+            for (const hy of [0.8, 1.4]) B.metal.add(L(new THREE.CylinderGeometry(0.008, 0.008, 0.04, 8).rotateX(Math.PI / 2).translate(wd - 0.12, hy, sz * 0.04)), "#1e1e20");
+          }
+        }
+        // vách ốp nan gỗ tiêu âm sau bàn, kệ sách hai bên
+        const OU = -11.4;
+        B.fabric.add(worldUV(wb(w, OU - 1.6, FL, vb - 0.012, OU + 1.6, CEIL, vb, 1)), "#2a2725", { ray: false, dirK: 0.2 });
+        for (let u = OU - 1.6; u < OU + 1.59; u += 0.065) B.teakDark.add(worldUV(wb(w, u + 0.012, FL, vb - 0.04, u + 0.052, CEIL, vb - 0.012, 1)), "#a27856", { ray: false, vary: 0.04 });
+        glow(wb(w, OU - 1.6, CEIL - 0.03, vb - 0.06, OU + 1.6, CEIL - 0.02, vb - 0.04, 1), [2.0, 1.55, 1.0]);
+        wup(w, OU, CEIL - 0.3, vb - 0.35, 0.6, WARM, 3, V(0, -1, 0.1), 0.1);
+        shelf(w, -14.25, -13.1, FL, 6);
+        shelf(w, -9.7, -8.55, FL, 6);
+        // bàn làm việc: mặt gỗ óc chó dày, chân thép đen dạng khung
+        const DM = lm(OU, FL, vb, 0);
+        const Q = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(DM));
+        B.teakDark.add(worldUV(Q(box(-1.25, 0.72, 0.05, 1.25, 0.76, 0.85, 1))), "#a87b55", { ray: false });
+        for (const x of [-1.15, 1.15]) {
+          for (const z of [0.12, 0.78]) B.plain.add(Q(box(x - 0.02, 0.02, z - 0.02, x + 0.02, 0.72, z + 0.02, 1)), FRAME, { ray: false });
+          B.plain.add(Q(box(x - 0.02, 0, 0.1, x + 0.02, 0.03, 0.8, 1)), FRAME, { ray: false });
+          B.plain.add(Q(box(x - 0.02, 0.69, 0.1, x + 0.02, 0.72, 0.8, 1)), FRAME, { ray: false });
+        }
+        B.plain.add(Q(box(-1.0, 0.56, 0.08, 1.0, 0.6, 0.3, 1)), "#1c1c1e", { ray: false });
+        ws(w, OU - 1.25, FL + 0.72, vb - 0.85, OU + 1.25, FL + 0.76, vb - 0.05);
+        // thảm bàn, bàn phím cơ, chuột, cốc cà phê, sổ tay
+        B.fabric.add(worldUV(Q(box(-0.55, 0.76, 0.42, 0.55, 0.763, 0.82, 1))), "#262628", { ray: false, dirK: 0.2 });
+        B.plain.add(Q(rbox(0.44, 0.022, 0.15, 0.006).translate(0, 0.774, 0.62)), "#1d1d1f", { ray: false });
+        for (let rr = 0; rr < 5; rr++)
+          for (let cc = 0; cc < 15; cc++) {
+            const x = -0.2 + cc * 0.0285, z = 0.565 + rr * 0.0262;
+            B.plain.add(Q(box(x - 0.0118, 0.785, z - 0.0112, x + 0.0118, 0.792, z + 0.0112, 1)), rr === 4 && cc > 4 && cc < 10 ? "#45464a" : "#2e2f33", { ray: false });
+          }
+        B.plain.add(Q(rbox(0.064, 0.036, 0.11, 0.028, 3).translate(0.37, 0.781, 0.63)), "#1d1d1f", { ray: false });
+        B.gloss.add(Q(new THREE.CylinderGeometry(0.04, 0.037, 0.095, 20).translate(-0.62, 0.8075, 0.68)), "#f3f1ec", { ray: false });
+        B.dark.add(Q(new THREE.CylinderGeometry(0.035, 0.035, 0.002, 20).translate(-0.62, 0.845, 0.68)), "#2a170d", { ray: false });
+        B.gloss.add(Q(new THREE.TorusGeometry(0.025, 0.006, 6, 14, Math.PI).rotateZ(-Math.PI / 2).translate(-0.665, 0.81, 0.68)), "#f3f1ec", { ray: false });
+        B.plain.add(Q(box(-0.08, 0, -0.105, 0.08, 0.014, 0.105, 1).rotateY(0.25).translate(0.68, 0.76, 0.66)), "#2f3f55", { ray: false });
+        B.metal.add(Q(new THREE.CylinderGeometry(0.004, 0.004, 0.14, 8).rotateZ(Math.PI / 2).rotateY(0.6).translate(0.7, 0.778, 0.64)), "#b89a5c");
+        // loa gỗ hai bên, giá treo tai nghe
+        for (const sx of [-1, 1]) {
+          const x = sx * 1.02;
+          B.teakDark.add(worldUV(Q(rbox(0.13, 0.22, 0.16, 0.01).translate(x, 0.87, 0.32).rotateY(0))), "#6f4e36", { ray: false });
+          B.plain.add(Q(new THREE.CylinderGeometry(0.045, 0.045, 0.004, 20).rotateX(Math.PI / 2).translate(x, 0.84, 0.402)), "#1a1a1b", { ray: false });
+          B.plain.add(Q(new THREE.CylinderGeometry(0.018, 0.018, 0.004, 14).rotateX(Math.PI / 2).translate(x, 0.935, 0.402)), "#1a1a1b", { ray: false });
+        }
+        B.metal.add(Q(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 18).translate(0.98, 0.766, 0.66)), "#2a2a2c");
+        B.metal.add(Q(new THREE.CylinderGeometry(0.008, 0.008, 0.28, 8).translate(0.98, 0.9, 0.66)), "#2a2a2c");
+        B.plain.add(Q(new THREE.TorusGeometry(0.085, 0.013, 8, 24, Math.PI).rotateY(Math.PI / 2).translate(0.98, 1.0, 0.66)), "#1d1d1f", { ray: false });
+        for (const sz of [-1, 1]) B.plain.add(Q(new THREE.CylinderGeometry(0.045, 0.045, 0.035, 18).rotateX(Math.PI / 2).translate(0.98, 0.93, 0.66 + sz * 0.085)), "#1d1d1f", { ray: false });
+        // ba màn hình: giữa siêu rộng, hai bên nghiêng vào, nội dung màn hình sáng thật
+        const C = (a: number, b: number, c: number): [number, number, number] => [a, b, c];
+        type Rect = [number, number, number, number, [number, number, number]];
+        const codeUI = (): Rect[] => {
+          const o: Rect[] = [[0.5, 0.5, 1, 1, C(0.045, 0.05, 0.068)], [0.08, 0.5, 0.16, 1, C(0.07, 0.075, 0.095)], [0.5, 0.975, 1, 0.05, C(0.09, 0.096, 0.125)]];
+          for (let i = 0; i < 15; i++) { const ww = 0.05 + r() * 0.07; o.push([0.025 + ww / 2 + (i % 4 ? 0.015 : 0), 0.9 - i * 0.052, ww, 0.018, C(0.36, 0.38, 0.44)]); }
+          const tok = [C(0.45, 0.65, 0.95), C(0.78, 0.55, 0.88), C(0.55, 0.8, 0.5), C(0.92, 0.72, 0.45), C(0.55, 0.56, 0.62), C(0.85, 0.85, 0.82)];
+          let ind = 0;
+          for (let row = 0; row < 22; row++) {
+            const y = 0.91 - row * 0.04;
+            o.push([0.185, y, 0.012, 0.016, C(0.24, 0.26, 0.31)]);
+            if (r() < 0.12) continue;
+            ind = Math.max(0, Math.min(4, ind + (r() < 0.3 ? 1 : r() < 0.3 ? -1 : 0)));
+            let x = 0.21 + ind * 0.03;
+            const nt = 1 + Math.floor(r() * 5);
+            for (let t = 0; t < nt && x < 0.95; t++) { const tw = 0.025 + r() * 0.09; o.push([x + tw / 2, y, tw, 0.016, tok[Math.floor(r() * tok.length)]]); x += tw + 0.012; }
+          }
+          return o;
+        };
+        const dashUI = (): Rect[] => {
+          const o: Rect[] = [[0.5, 0.5, 1, 1, C(0.1, 0.11, 0.14)]];
+          for (let i = 0; i < 3; i++) {
+            o.push([0.18 + i * 0.32, 0.86, 0.29, 0.18, C(0.16, 0.17, 0.21)]);
+            o.push([0.1 + i * 0.32, 0.89, 0.1, 0.03, C(0.5, 0.52, 0.58)]);
+            o.push([0.12 + i * 0.32, 0.82, 0.14, 0.06, i === 1 ? C(0.4, 0.85, 0.6) : C(0.9, 0.92, 0.95)]);
+          }
+          o.push([0.5, 0.45, 0.94, 0.5, C(0.15, 0.16, 0.2)]);
+          for (let i = 0; i < 18; i++) { const h = 0.08 + r() * 0.36; o.push([0.08 + i * 0.047, 0.22 + h / 2, 0.028, h, i % 5 === 4 ? C(0.95, 0.55, 0.35) : C(0.35, 0.6, 0.95)]); }
+          for (let i = 0; i < 3; i++) o.push([0.5, 0.11 - i * 0.04 + 0.02, 0.92, 0.022, C(0.2, 0.21, 0.25)]);
+          return o;
+        };
+        const editUI = (): Rect[] => {
+          const o: Rect[] = [[0.5, 0.5, 1, 1, C(0.08, 0.08, 0.09)]];
+          const sky = [C(0.95, 0.62, 0.35), C(0.88, 0.5, 0.38), C(0.62, 0.45, 0.5), C(0.38, 0.42, 0.6), C(0.22, 0.3, 0.5)];
+          sky.forEach((c, i) => o.push([0.44, 0.48 + i * 0.08, 0.82, 0.08, c]));
+          o.push([0.44, 0.4, 0.82, 0.1, C(0.12, 0.13, 0.16)]);
+          for (let i = 0; i < 9; i++) { const h = 0.04 + r() * 0.12; o.push([0.07 + i * 0.09, 0.45 + h / 2, 0.1, h, C(0.1, 0.11, 0.14)]); }
+          o.push([0.93, 0.6, 0.12, 0.7, C(0.13, 0.13, 0.15)]);
+          for (let i = 0; i < 8; i++) o.push([0.93, 0.9 - i * 0.07, 0.09, 0.02, C(0.4, 0.4, 0.44)]);
+          o.push([0.5, 0.15, 1, 0.26, C(0.11, 0.11, 0.13)]);
+          for (let tr = 0; tr < 3; tr++) { let x = 0.03; while (x < 0.95) { const cw = 0.06 + r() * 0.18; o.push([x + cw / 2, 0.24 - tr * 0.06, cw - 0.01, 0.045, [C(0.35, 0.55, 0.85), C(0.45, 0.75, 0.55), C(0.85, 0.55, 0.75)][tr]]); x += cw; } }
+          o.push([0.38, 0.15, 0.004, 0.26, C(0.95, 0.3, 0.3)]);
+          return o;
+        };
+        const monitor = (x: number, z: number, yaw: number, wd: number, ht: number, ui: Rect[], bar = false) => {
+          const Mm = DM.clone().multiply(new THREE.Matrix4().makeRotationY(yaw).setPosition(x, 0.76, z));
+          const R = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(Mm));
+          const cy = 0.2 + ht / 2;
+          B.metal.add(R(box(-0.13, 0, -0.12, 0.13, 0.012, 0.08, 1)), "#2a2a2c");
+          B.metal.add(R(box(-0.03, 0.012, -0.1, 0.03, cy + 0.05, -0.065, 1)), "#2a2a2c");
+          B.plain.add(R(rbox(wd + 0.018, ht + 0.018, 0.03, 0.008).translate(0, cy, -0.035)), "#121214", { ray: false });
+          ui.forEach(([nx, ny, nw, nh, col], i) => glow(R(new THREE.PlaneGeometry(nw * wd, nh * ht).translate((nx - 0.5) * wd, cy + (ny - 0.5) * ht, i ? -0.0185 : -0.0195)), col));
+          if (bar) {
+            B.metal.add(R(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 12).rotateZ(Math.PI / 2).translate(0, cy + ht / 2 + 0.035, -0.02)), "#1e1e20");
+            glow(R(box(-0.24, cy + ht / 2 + 0.021, -0.012, 0.24, cy + ht / 2 + 0.024, 0.002, 1)), [3.0, 2.6, 2.1]);
+          }
+          const lp = new THREE.Vector3(0, cy, 0.4).applyMatrix4(Mm).applyMatrix4(w.M);
+          up(lp.x, lp.y, lp.z, 0.3, new THREE.Color(0.55, 0.68, 1.0), 1.8);
+        };
+        monitor(0, 0.3, 0, 0.82, 0.35, codeUI(), true);
+        monitor(-0.76, 0.36, 0.42, 0.6, 0.34, dashUI());
+        monitor(0.76, 0.36, -0.42, 0.6, 0.34, editUI());
+        // thùng máy tính kính cường lực, quạt LED, card đồ hoạ, RAM sáng
+        {
+          const T0 = DM.clone().multiply(new THREE.Matrix4().makeTranslation(1.42, 0, 0.42));
+          const R = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(T0));
+          B.gloss.add(R(box(0.0, 0, -0.23, 0.22, 0.5, 0.23, 1)), "#101012", { ray: false });
+          B.dark.add(R(box(0.01, 0.03, 0.23, 0.21, 0.47, 0.235, 1)), "#1a1a1c", { ray: false });
+          B.plain.add(R(box(-0.003, 0.03, -0.2, 0.004, 0.47, 0.2, 1)), "#06060a", { ray: false });
+          const fan = [C(0.25, 0.7, 1.4), C(0.9, 0.3, 1.3), C(0.25, 0.7, 1.4)];
+          for (let i = 0; i < 3; i++) glow(R(new THREE.TorusGeometry(0.06, 0.006, 6, 28).translate(0.11, 0.1 + i * 0.14, 0.237)), fan[i]);
+          for (let i = 0; i < 3; i++) glow(R(new THREE.TorusGeometry(0.06, 0.006, 6, 28).rotateY(Math.PI / 2).translate(0.03, 0.1 + i * 0.14, 0.16)), fan[i]);
+          B.plain.add(R(box(0.02, 0.2, -0.18, 0.09, 0.24, 0.12, 1)), "#2a2b2f", { ray: false });
+          glow(R(box(0.005, 0.235, -0.15, 0.007, 0.24, 0.1, 1)), [0.8, 0.4, 1.4]);
+          for (let i = 0; i < 4; i++) glow(R(box(0.01, 0.34, -0.13 + i * 0.018, 0.012, 0.42, -0.122 + i * 0.018, 1)), [1.2, 0.5, 1.2]);
+          glow(R(new THREE.TorusGeometry(0.04, 0.005, 6, 24).rotateY(Math.PI / 2).translate(0.03, 0.36, -0.02)), [0.3, 0.9, 1.4]);
+          k.glass.push(R(box(-0.006, 0.01, -0.225, -0.002, 0.49, 0.225, 20)));
+          const lp = new THREE.Vector3(-0.2, 0.3, 0).applyMatrix4(T0).applyMatrix4(w.M);
+          up(lp.x, lp.y, lp.z, 0.25, new THREE.Color(0.6, 0.45, 1.0), 1.2);
+        }
+        // ghế công thái học: chân sao 5 cánh, bánh xe, piston, đệm ngồi, lưng lưới, tay vịn, gối đầu
+        {
+          const CM = DM.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI + 0.18).setPosition(0.05, 0, 1.35));
+          const R = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(CM));
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2;
+            B.plain.add(R(box(0, 0.06, -0.02, 0.32, 0.09, 0.02, 1).rotateY(a)), "#18181a", { ray: false });
+            B.plain.add(R(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 12).rotateX(Math.PI / 2).translate(Math.cos(a) * 0.31, 0.03, -Math.sin(a) * 0.31)), "#222224", { ray: false });
+          }
+          B.metal.add(R(new THREE.CylinderGeometry(0.026, 0.03, 0.36, 12).translate(0, 0.27, 0)), "#9a9a9c");
+          B.fabric.add(worldUV(R(rbox(0.52, 0.08, 0.5, 0.035, 3).translate(0, 0.49, 0.02))), "#2b2b2e", { ray: false, dirK: 0.3 });
+          B.fabric.add(worldUV(R(rbox(0.46, 0.62, 0.04, 0.03, 3).rotateX(-0.12).translate(0, 0.9, -0.26))), "#38383c", { ray: false, dirK: 0.3 });
+          B.plain.add(R(rbox(0.5, 0.66, 0.025, 0.03, 3).rotateX(-0.12).translate(0, 0.9, -0.285)), "#18181a", { ray: false });
+          B.fabric.add(worldUV(R(rbox(0.3, 0.12, 0.05, 0.03, 3).rotateX(-0.2).translate(0, 1.32, -0.32))), "#2b2b2e", { ray: false, dirK: 0.3 });
+          for (const sx of [-1, 1]) {
+            B.plain.add(R(box(sx * 0.27 - 0.015, 0.5, -0.05, sx * 0.27 + 0.015, 0.68, -0.01, 1)), "#18181a", { ray: false });
+            B.plain.add(R(rbox(0.07, 0.025, 0.24, 0.012).translate(sx * 0.27, 0.69, 0.02)), "#202022", { ray: false });
+          }
+        }
+        // đèn thả thanh dài trên bàn
+        {
+          const R = (g: THREE.BufferGeometry) => Q(g);
+          const top = CEIL - FL;
+          B.plain.add(R(box(-0.8, 1.95, 0.5, 0.8, 1.99, 0.56, 1)), "#151517", { ray: false });
+          glow(R(box(-0.78, 1.946, 0.508, 0.78, 1.95, 0.552, 1)), [3.2, 2.7, 2.1]);
+          for (const sx of [-0.7, 0.7]) B.dark.add(R(new THREE.CylinderGeometry(0.0025, 0.0025, top - 1.99, 5).translate(sx, (top + 1.99) / 2, 0.53)), "#111", { ray: false });
+          const lp = new THREE.Vector3(0, 1.8, 0.55).applyMatrix4(DM).applyMatrix4(w.M);
+          up(lp.x, lp.y, lp.z, 0.9, WARM, 2.6, V(0, -1, 0), 0.1);
+        }
+        rugW(w, OU - 1.4, vb - 2.6, OU + 1.4, vb - 0.9, FL);
+        // góc tiếp khách: sofa nhìn về bàn làm việc, bàn trà, thảm, đèn sàn, cây
+        wplace(w, "sofa_02", OU, FL, 2.4, Math.PI);
+        wplace(w, "modern_coffee_table_02", OU, FL, 3.55, 0, 0.7);
+        rugW(w, OU - 1.7, 1.7, OU + 1.7, 4.3, FL);
+        floorLamp(w, OU - 1.75, FL, 2.0);
+        wplace(w, "potted_plant_01", -8.95, FL, 1.7, 0.4);
+      }
       wplace(w, "potted_plant_02", 1.6, FL, 1.6, 1.0);
     }
     {
