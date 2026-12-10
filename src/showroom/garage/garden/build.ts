@@ -183,9 +183,9 @@ export async function buildGarden(room: Room): Promise<GardenData> {
   const luxBed = (M: THREE.Matrix4, accent: string) => {
     const P0 = (g: THREE.BufferGeometry) => worldUV(g.applyMatrix4(M));
     const UPH = "#cdc3b4", DUV = "#ece8e1", soft = { ray: false, dirK: 0.35 } as const;
-    B.fabric.add(P0(box(-2.1, 0, 0, 2.1, 2.7, 0.01, 1)), "#2c2825", { ray: false, dirK: 0.2 });
-    for (let x = -2.1; x < 2.09; x += 0.07) B.teakDark.add(P0(box(x + 0.012, 0, 0.01, x + 0.058, 2.7, 0.035, 1)), "#a27856", { ray: false, vary: 0.04 });
-    glow(box(-2.1, 2.7, 0, 2.1, 2.712, 0.035, 1).applyMatrix4(M), [2.2, 1.7, 1.1]);
+    B.fabric.add(P0(box(-2.1, 0, 0.016, 2.1, 2.7, 0.024, 1)), "#2c2825", { ray: false, dirK: 0.2 });
+    for (let x = -2.1; x < 2.09; x += 0.07) B.teakDark.add(P0(box(x + 0.012, 0, 0.024, x + 0.058, 2.7, 0.05, 1)), "#c39672", { ray: false, vary: 0.04 });
+    glow(box(-2.1, 2.7, 0.016, 2.1, 2.712, 0.05, 1).applyMatrix4(M), [2.2, 1.7, 1.1]);
     const lp = new THREE.Vector3(0, 2.5, 0.3).applyMatrix4(M);
     up(lp.x, lp.y, lp.z, 0.55, WARM, 2.6, V(0, -1, 0), 0.1);
     for (let i = 0; i < 9; i++) B.fabric.add(P0(rbox(0.226, 0.82, 0.1, 0.045, 3).translate(-1.05 + 0.1167 + i * 0.2333, 0.95, 0.09)), UPH, soft);
@@ -1478,8 +1478,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         }
         // vách ốp nan gỗ tiêu âm sau bàn, kệ sách hai bên
         const OU = -11.4;
-        B.fabric.add(worldUV(wb(w, OU - 1.6, FL, vb - 0.012, OU + 1.6, CEIL, vb, 1)), "#2a2725", { ray: false, dirK: 0.2 });
-        for (let u = OU - 1.6; u < OU + 1.59; u += 0.065) B.teakDark.add(worldUV(wb(w, u + 0.012, FL, vb - 0.04, u + 0.052, CEIL, vb - 0.012, 1)), "#a27856", { ray: false, vary: 0.04 });
+        B.fabric.add(worldUV(wb(w, OU - 1.6, FL, vb - 0.022, OU + 1.6, CEIL, vb - 0.016, 1)), "#2a2725", { ray: false, dirK: 0.2 });
+        for (let u = OU - 1.6; u < OU + 1.59; u += 0.065) B.teakDark.add(worldUV(wb(w, u + 0.012, FL, vb - 0.048, u + 0.052, CEIL, vb - 0.022, 1)), "#c39672", { ray: false, vary: 0.04 });
         glow(wb(w, OU - 1.6, CEIL - 0.03, vb - 0.06, OU + 1.6, CEIL - 0.02, vb - 0.04, 1), [2.0, 1.55, 1.0]);
         wup(w, OU, CEIL - 0.3, vb - 0.35, 0.6, WARM, 3, V(0, -1, 0.1), 0.1);
         shelf(w, -14.25, -13.1, FL, 6);
@@ -1624,7 +1624,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
           const R = (g: THREE.BufferGeometry) => Q(g);
           const top = CEIL - FL;
           B.plain.add(R(box(-0.8, 1.95, 0.5, 0.8, 1.99, 0.56, 1)), "#151517", { ray: false });
-          glow(R(box(-0.78, 1.946, 0.508, 0.78, 1.95, 0.552, 1)), [3.2, 2.7, 2.1]);
+          glow(R(box(-0.78, 1.938, 0.508, 0.78, 1.942, 0.552, 1)), [3.2, 2.7, 2.1]);
           for (const sx of [-0.7, 0.7]) B.dark.add(R(new THREE.CylinderGeometry(0.0025, 0.0025, top - 1.99, 5).translate(sx, (top + 1.99) / 2, 0.53)), "#111", { ray: false });
           const lp = new THREE.Vector3(0, 1.8, 0.55).applyMatrix4(DM).applyMatrix4(w.M);
           up(lp.x, lp.y, lp.z, 0.9, WARM, 2.6, V(0, -1, 0), 0.1);
