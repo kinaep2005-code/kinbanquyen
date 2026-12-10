@@ -12,6 +12,8 @@ export const MODEL_IDS = [
   "mid_century_lounge_chair", "modern_arm_chair_01", "coffee_table_round_01", "modern_coffee_table_01",
   "modern_ceiling_lamp_01", "outdoor_table_chair_set_01", "side_table_01", "potted_plant_02", "potted_plant_04",
   "dining_chair_02", "Ottoman_01", "throw_pillows_01", "sofa_02", "dining_table", "potted_plant_01", "bar_chair_round_01",
+  "modern_wooden_cabinet", "ceramic_vase_01", "ceramic_vase_02", "ceramic_vase_03", "marble_bust_01", "chess_set",
+  "modern_coffee_table_02", "desk_lamp_arm_01", "small_wooden_table_01", "drawer_cabinet", "fancy_picture_frame_01",
 ] as const;
 export type ModelId = (typeof MODEL_IDS)[number];
 
