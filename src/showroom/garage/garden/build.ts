@@ -1038,12 +1038,15 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         B.metal.add(P0(new THREE.CylinderGeometry(0.02, 0.02, 0.004, 16).translate(x, 0.872, 0.27)), "#c9c9cb");
         B.metal.add(P0(new THREE.CylinderGeometry(0.011, 0.011, 0.17, 10).rotateX(Math.PI / 2).translate(x, 1.12, 0.085)), "#d4d4d6");
       }
-      // chai xà phòng, khay, khăn cuộn trên mặt đá; thảm chân trước tủ
-      B.gloss.add(P0(new THREE.CylinderGeometry(0.032, 0.034, 0.16, 16).translate(wdt / 2 - 0.12, 0.93, 0.12)), "#e9e4dc", { ray: false });
-      B.metal.add(P0(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 8).translate(wdt / 2 - 0.12, 1.035, 0.12)), "#2a2a2c");
-      B.metal.add(P0(box(wdt / 2 - 0.13, 1.055, 0.12, wdt / 2 - 0.07, 1.065, 0.13, 1)), "#2a2a2c");
-      B.gloss.add(P0(new THREE.CylinderGeometry(0.026, 0.028, 0.12, 14).translate(wdt / 2 - 0.2, 0.91, 0.1)), "#3f4a44", { ray: false });
-      for (let i = 0; i < 3; i++) B.fabric.add(worldUV(P0(new THREE.CylinderGeometry(0.045, 0.045, 0.26, 14).rotateZ(Math.PI / 2).translate(-wdt / 2 + 0.2, 0.895 + (i === 2 ? 0.08 : 0), 0.14 + (i === 2 ? 0.045 : i * 0.09)))), "#f1ede6", { ray: false, dirK: 0.3 });
+      // chai xà phòng, khăn cuộn trên mặt đá (chỉ khi mặt đá đủ rộng); thảm chân trước tủ
+      if (wdt >= 0.9) {
+        const bx = wdt / 2 - 0.07;
+        B.gloss.add(P0(new THREE.CylinderGeometry(0.032, 0.034, 0.16, 16).translate(bx, 0.93, 0.1)), "#e9e4dc", { ray: false });
+        B.metal.add(P0(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 8).translate(bx, 1.035, 0.1)), "#2a2a2c");
+        B.metal.add(P0(box(bx - 0.06, 1.055, 0.095, bx, 1.065, 0.105, 1)), "#2a2a2c");
+        B.gloss.add(P0(new THREE.CylinderGeometry(0.026, 0.028, 0.12, 14).translate(bx, 0.91, 0.2)), "#3f4a44", { ray: false });
+        for (let i = 0; i < 2; i++) B.fabric.add(worldUV(P0(new THREE.CylinderGeometry(0.042, 0.042, 0.26, 14).rotateX(Math.PI / 2).translate(-wdt / 2 + 0.055, 0.892 + i * 0.082, 0.26))), "#f1ede6", { ray: false, dirK: 0.3 });
+      }
       B.fabric.add(worldUV(P0(rbox(0.8, 0.012, 0.5, 0.005).translate(0, 0.006, 0.85))), "#d8d2c6", { ray: false, dirK: 0.3 });
       // gương: đèn LED hắt sau lưng tạo viền sáng
       glow(P0(box(-wdt / 2 + 0.03, 1.2, 0.004, wdt / 2 - 0.03, 2.12, 0.008, 1)), [2.4, 2.0, 1.5]);
