@@ -1045,7 +1045,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       const P0 = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(M));
       const H = 2.55, d = 0.6, niche = wdt >= 1.8 ? 0.9 : 0;
       const side = (x0: number, x1: number) => {
-        B.teakDark.add(worldUV(P0(box(x0, 0, 0, x1, H, d, 1))), "#8d6548", { vary: 0.03 });
+        B.teakDark.add(worldUV(P0(box(x0, 0, 0, x1, H, d, 1))), "#b88d68", { vary: 0.03 });
         const nd = Math.max(1, Math.round((x1 - x0) / 0.5));
         for (let i = 1; i < nd; i++) {
           const x = x0 + ((x1 - x0) * i) / nd;
@@ -1057,8 +1057,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       else {
         side(-wdt / 2, -niche / 2);
         side(niche / 2, wdt / 2);
-        B.teakDark.add(worldUV(P0(box(-niche / 2, 0, 0, niche / 2, 0.04, d, 1))), "#8d6548");
-        B.teakDark.add(worldUV(P0(box(-niche / 2, H - 0.04, 0, niche / 2, H, d, 1))), "#8d6548");
+        B.teakDark.add(worldUV(P0(box(-niche / 2, 0, 0, niche / 2, 0.04, d, 1))), "#b88d68");
+        B.teakDark.add(worldUV(P0(box(-niche / 2, H - 0.04, 0, niche / 2, H, d, 1))), "#b88d68");
         B.plain.add(P0(box(-niche / 2, 0.04, 0, niche / 2, H - 0.04, 0.02, 1)), "#2c241d", { ray: false });
         glow(P0(box(-niche / 2 + 0.02, H - 0.06, d - 0.1, niche / 2 - 0.02, H - 0.05, d - 0.06, 1)), [1.8, 1.4, 0.95]);
         B.metal.add(P0(new THREE.CylinderGeometry(0.008, 0.008, niche - 0.04, 8).rotateZ(Math.PI / 2).translate(0, 2.2, d / 2)), "#c9c9cb");
@@ -1067,7 +1067,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
           B.fabric.add(worldUV(P0(box(x, 1.25 + r() * 0.3, d / 2 - 0.22, x + 0.018, 2.17, d / 2 + 0.22, 1))), col, { ray: false, dirK: 0.3 });
         }
         for (let i = 0; i < 4; i++) B.fabric.add(worldUV(P0(rbox(0.32, 0.07, 0.3, 0.02).translate(-0.2 + (i % 2) * 0.4, 0.55 + Math.floor(i / 2) * 0.08, d / 2))), i % 2 ? "#cbbfae" : "#4c5560", { ray: false, dirK: 0.3 });
-        B.teakDark.add(worldUV(P0(box(-niche / 2, 0.5, 0.02, niche / 2, 0.52, d, 1))), "#8d6548", { ray: false });
+        B.teakDark.add(worldUV(P0(box(-niche / 2, 0.5, 0.02, niche / 2, 0.52, d, 1))), "#b88d68", { ray: false });
         k.glass.push(P0(box(-niche / 2, 0.04, d - 0.01, niche / 2, H - 0.04, d, 20)));
         const c = new THREE.Vector3(0, 1.8, d + 0.3).applyMatrix4(M).applyMatrix4(w.M);
         up(c.x, c.y, c.z, 0.35, WARM, 1.8);
