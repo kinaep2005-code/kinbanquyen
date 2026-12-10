@@ -3,8 +3,8 @@ import { useFrame } from "@react-three/fiber";
 import { ContactShadows, MeshReflectorMaterial } from "@react-three/drei";
 import * as THREE from "three";
 import { room as dimState, useDim, useLamp } from "./dim";
-import { CEIL, DOOR_X, PLINTH_H, PLINTH_R, POD_H, POD_R, RED, SCREEN_R, SCREEN_Y0, SCREEN_Y1, type Room, type Spot } from "./layout";
-import { artTexture, brushedTexture, canvasTex, glassSheen, groutTexture, tileTexture, treadBump, treadTexture, walnutTexture } from "./textures";
+import { CEIL, DOOR_X, PLINTH_H, PLINTH_R, POD_H, POD_R, RED, type Room, type Spot } from "./layout";
+import { artTexture, brushedTexture, glassSheen, groutTexture, tileTexture, treadBump, treadTexture, walnutTexture } from "./textures";
 
 /** bầu trời đen: vật liệu chỉ nhận đèn thật, không ăn màu các tấm sáng ảo */
 export const blackEnv = (() => {
@@ -370,98 +370,6 @@ export function Glazing({ room }: { room: Room }) {
   );
 }
 
-/* ---------- màn hình LED cong sau bục, chiếu ảnh nền game đang chọn ---------- */
-const SCREEN_W = 3072;
-const SCREEN_H = 628; // đúng tỉ lệ cung màn hình (~4,9 : 1)
-
-/** Ảnh nền game → khung màn hình: ảnh đặt giữa, hai bên là chính ảnh đó phóng to làm mờ. */
-export function screenTexture(src: THREE.Texture) {
-  const img = src.image as HTMLCanvasElement;
-  return canvasTex(SCREEN_W, SCREEN_H, (x) => {
-    x.fillStyle = "#05060a";
-    x.fillRect(0, 0, SCREEN_W, SCREEN_H);
-    const cover = Math.max(SCREEN_W / img.width, SCREEN_H / img.height) * 1.15;
-    x.filter = "blur(28px) brightness(0.5) saturate(1.15)";
-    x.drawImage(img, (SCREEN_W - img.width * cover) / 2, (SCREEN_H - img.height * cover) / 2, img.width * cover, img.height * cover);
-    x.filter = "none";
-    const h = SCREEN_H;
-    const w = (img.width / img.height) * h;
-    x.drawImage(img, (SCREEN_W - w) / 2, 0, w, h);
-  });
-}
-
-const screenVert = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
-const screenFrag = /* glsl */ `
-  uniform sampler2D mapA; uniform sampler2D mapB; uniform float mixv; uniform float time; uniform float k; uniform vec2 res; varying vec2 vUv;
-  void main(){
-    vec2 uv = vec2(1.0 - vUv.x, vUv.y);           // nhìn từ trong ra: lật ngang
-    vec3 c = mix(texture2D(mapA, uv).rgb, texture2D(mapB, uv).rgb, mixv);
-    c = pow(c, vec3(2.2));                          // sRGB -> linear
-    vec2 p = uv * res;                              // lưới điểm LED, mờ dần khi ở xa để không bị nhiễu
-    vec2 f = abs(fract(p) - 0.5);
-    float cell = smoothstep(0.5, 0.36, max(f.x, f.y));
-    float far = clamp(1.0 - fwidth(p.x) * 1.4, 0.0, 1.0);
-    c *= mix(1.0, 0.55 + 0.45 * cell, far);
-    float s = exp(-pow((uv.x - fract(time * 0.035) * 1.4 + 0.2) * 9.0, 2.0));
-    c += c * s * 0.6;                               // vệt sáng chạy ngang
-    gl_FragColor = vec4(c * 1.3 * k, 1.0);
-  }`;
-
-export function LedScreen({ texture }: { texture: THREE.Texture | null }) {
-  const mat = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        uniforms: { mapA: { value: null }, mapB: { value: null }, mixv: { value: 1 }, time: { value: 0 }, k: { value: 1 }, res: { value: new THREE.Vector2(1400, 290) } },
-        vertexShader: screenVert, fragmentShader: screenFrag, side: THREE.BackSide, toneMapped: false,
-      }),
-    [],
-  );
-  const shown = useRef<THREE.Texture | null>(null);
-  const screen = useRef<THREE.Mesh>(null!);
-  useEffect(() => {
-    if (!texture || texture === shown.current) return;
-    // chuyển mờ từ ảnh đang hiện sang ảnh mới
-    mat.uniforms.mapA.value = shown.current ?? texture;
-    mat.uniforms.mapB.value = texture;
-    mat.uniforms.mixv.value = shown.current ? 0 : 1;
-    shown.current = texture;
-  }, [texture, mat]);
-  useDim((k) => void (mat.uniforms.k.value = Math.max(0.04, k)), [mat]);
-  useFrame((_, dt) => {
-    mat.uniforms.time.value += dt;
-    mat.uniforms.mixv.value = Math.min(1, mat.uniforms.mixv.value + dt * 1.6);
-    screen.current.visible = !!mat.uniforms.mapB.value;
-  });
-  const span = (112 * Math.PI) / 180;
-  const start = Math.PI - span / 2;
-  const h = SCREEN_Y1 - SCREEN_Y0;
-  return (
-    <group>
-      <mesh ref={screen} position-y={SCREEN_Y0 + h / 2} material={mat} visible={false}>
-        <cylinderGeometry args={[SCREEN_R, SCREEN_R, h, 160, 1, true, start, span]} />
-      </mesh>
-      {/* khi chưa có ảnh: mặt màn hình đen */}
-      <mesh position-y={SCREEN_Y0 + h / 2}>
-        <cylinderGeometry args={[SCREEN_R + 0.01, SCREEN_R + 0.01, h, 160, 1, true, start, span]} />
-        <meshStandardMaterial color="#050506" roughness={0.3} side={THREE.BackSide} />
-      </mesh>
-      {[SCREEN_Y1 + 0.04, SCREEN_Y0 - 0.04].map((y, i) => (
-        <mesh key={i} position-y={y}>
-          <cylinderGeometry args={[SCREEN_R + 0.03, SCREEN_R + 0.03, 0.08, 160, 1, true, start - 0.004, span + 0.008]} />
-          <meshStandardMaterial color="#0b0b0d" metalness={0.6} roughness={0.3} side={THREE.DoubleSide} />
-        </mesh>
-      ))}
-      <mesh position-y={(SCREEN_Y0 - 0.08) / 2}>
-        <cylinderGeometry args={[SCREEN_R + 0.18, SCREEN_R + 0.18, SCREEN_Y0 - 0.08, 160, 1, true, start - 0.01, span + 0.02]} />
-        <meshStandardMaterial color="#0d0d10" metalness={0.4} roughness={0.18} envMap={blackEnv} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position-y={SCREEN_Y0 - 0.08} rotation-x={-Math.PI / 2}>
-        <ringGeometry args={[SCREEN_R - 0.02, SCREEN_R + 0.18, 160, 1, start - 0.01 - Math.PI / 2, span + 0.02]} />
-        <meshStandardMaterial color="#0d0d10" metalness={0.4} roughness={0.2} envMap={blackEnv} side={THREE.DoubleSide} />
-      </mesh>
-    </group>
-  );
-}
 
 /* ---------- bục trung tâm và bệ xe ---------- */
 export function Podium({ shadowKey }: { shadowKey: string }) {

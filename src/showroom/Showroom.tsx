@@ -10,10 +10,10 @@ import { GarageDoor, INTRO, introLights, introRoom } from "./Intro";
 import { carSound, sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
-import { addCardTexture, loadBackdropTexture } from "../library/covers";
+import { addCardTexture } from "../library/covers";
 import { applyDim, room as roomLight } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
-import { Ceiling, Floor, Glazing, LedScreen, Plinth, Podium, SolidWalls, TrackingSpots, downlights, screenTexture, spotGainOf } from "./garage/Interior";
+import { Ceiling, Floor, Glazing, Plinth, Podium, SolidWalls, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
 import { Garden } from "./garage/Garden";
 
 export type Entry = LibraryItem | "add";
@@ -37,43 +37,6 @@ const fontsReady = () =>
     document.fonts.load('600 26px "Barlow Condensed"'),
     document.fonts.load('700 150px "Barlow Condensed"'),
   ]).catch(() => {}));
-
-/* ---------- ảnh nền game cho màn hình LED (giữ tối đa 12 ảnh) ---------- */
-const backKey = (e: LibraryItem) => `${e.id}|${e.name}|${e.type}|${e.cover ?? ""}|${e.hero ?? ""}`;
-const screenCache = new Map<string, Promise<THREE.Texture>>();
-function getScreen(item: LibraryItem) {
-  const key = backKey(item);
-  let p = screenCache.get(key);
-  if (!p) {
-    p = fontsReady()
-      .then(() => loadBackdropTexture(item))
-      .then((back) => {
-        const t = screenTexture(back);
-        back.dispose();
-        return t;
-      });
-    screenCache.set(key, p);
-    if (screenCache.size > 12) {
-      const [oldKey, old] = screenCache.entries().next().value!;
-      screenCache.delete(oldKey);
-      old.then((t) => t.dispose());
-    }
-  }
-  return p;
-}
-
-function useScreen(item: LibraryItem | null) {
-  const [tex, setTex] = useState<THREE.Texture | null>(null);
-  const key = item ? backKey(item) : null;
-  useEffect(() => {
-    if (!item) return;
-    let alive = true;
-    getScreen(item).then((t) => alive && setTex(t));
-    return () => void (alive = false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return tex;
-}
 
 function useAddCard(enabled: boolean) {
   const [tex, setTex] = useState<THREE.Texture | null>(null);
@@ -619,12 +582,6 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     else focus(spotOf[i]);
   };
 
-  // màn hình LED: ảnh nền game đang chọn (thẻ "Thêm" thì giữ ảnh cũ)
-  const selItem = entries[selected];
-  const lastItem = useRef<LibraryItem | null>(null);
-  if (selItem && selItem !== "add") lastItem.current = selItem;
-  else if (!lastItem.current) lastItem.current = (entries.find((e) => e !== "add") as LibraryItem | undefined) ?? null;
-  const screen = useScreen(lastItem.current);
 
   const dl = useMemo(() => downlights(room), [room]);
   const shadowKey = `${loaded}|${layoutKey}`;
@@ -633,7 +590,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   return (
     <>
       <color attach="background" args={["#020203"]} />
-      {/* phản chiếu trên sơn xe: đèn âm trần, vòng đèn trên bục, trần sáng, màn hình, ánh trời chạng vạng qua vách kính */}
+      {/* phản chiếu trên sơn xe: đèn âm trần, vòng đèn trên bục, trần sáng, ánh trời qua vách kính */}
       <Environment resolution={256} frames={1} environmentIntensity={ENV_NORMAL} key={layoutKey}>
         {dl.map(([x, z], i) => <Lightformer key={i} form="circle" intensity={6} position={[x, CEIL, z]} rotation-x={Math.PI / 2} scale={0.3} />)}
         <Lightformer form="ring" intensity={4} position={[0, CEIL - 0.1, 0]} rotation-x={Math.PI / 2} scale={9.5} />
@@ -655,7 +612,6 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <Ceiling room={room} />
       <SolidWalls room={room} />
       <Glazing room={room} />
-      <LedScreen texture={screen} />
       <Podium shadowKey={shadowKey} />
       <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} gain={litGain} />
       <Garden room={room} hold={introClock !== null} />

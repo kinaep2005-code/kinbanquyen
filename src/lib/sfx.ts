@@ -5,6 +5,7 @@
  */
 import { load, save } from "./storage";
 import { toUrl } from "../library/covers";
+import { isAppHidden, onAppHidden } from "./appHidden";
 
 export type EngineSound = "m4" | "synth" | "file";
 export const ENGINE_SOUNDS: { id: EngineSound; label: string }[] = [
@@ -82,8 +83,15 @@ let master: GainNode;
 let noise: AudioBuffer;
 let lastTick = 0;
 
+// ẩn xuống khay: dừng hẳn bộ phát tiếng hiệu ứng (mọi tiếng đang kêu im ngay), hiện lại thì chạy tiếp
+onAppHidden((h) => {
+  if (!ctx) return;
+  if (h) ctx.suspend().catch(() => {});
+  else if (settings.enabled) ctx.resume().catch(() => {});
+});
+
 function ac(): AudioContext | null {
-  if (!settings.enabled) return null;
+  if (!settings.enabled || isAppHidden()) return null;
   if (!ctx) {
     try {
       ctx = new AudioContext();
@@ -108,7 +116,7 @@ function ac(): AudioContext | null {
 
 /** Ngõ ra âm thanh dùng chung (cho tiếng mưa, sấm ngoài vườn); null khi đang tắt âm thanh hiệu ứng. */
 export function audioOut(): { c: AudioContext; out: AudioNode; noise: AudioBuffer } | null {
-  if (!settings.enabled || !ctx) return null;
+  if (!settings.enabled || !ctx || isAppHidden()) return null;
   const c = ac();
   return c ? { c, out: master, noise } : null;
 }

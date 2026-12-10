@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "../lib/env";
+import { setAppHidden } from "../lib/appHidden";
 import type { UpdaterState } from "../lib/useUpdater";
 
 type Props = {
@@ -39,7 +40,7 @@ export function TitleBar({ update, onInstall }: Props) {
             <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" /></svg>
           </button>
           <button className="win-btn win-close" aria-label="Ẩn xuống khay" title="Ẩn xuống khay"
-            onClick={() => isTauri && win().close()}>
+            onClick={() => { if (!isTauri) return; setAppHidden(true); win().close(); }}>
             <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" /></svg>
           </button>
         </div>

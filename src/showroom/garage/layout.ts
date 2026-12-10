@@ -6,9 +6,6 @@ export const POD_R = 3.1;
 export const POD_H = 0.16;
 export const PLINTH_R = 2.75;
 export const PLINTH_H = 0.05;
-export const SCREEN_R = 8.4;
-export const SCREEN_Y0 = 0.4;
-export const SCREEN_Y1 = 3.75;
 export const RED = new THREE.Color("#ff4655");
 /** tâm cửa kính trượt trên mặt tiền (lối ra sân vườn) */
 export const DOOR_X = 3.2;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { isAppHidden, onAppHidden } from "./lib/appHidden";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { TitleBar } from "./components/TitleBar";
@@ -50,7 +51,9 @@ function useActive() {
   useEffect(() => {
     let hovered = false;
     // Ngoài app (xem trên trình duyệt) thì luôn vẽ để dễ chỉnh giao diện
-    const upd = () => setActive(document.visibilityState === "visible" && (!isTauri || document.hasFocus() || hovered));
+    const upd = () => setActive(!isAppHidden() && document.visibilityState === "visible" && (!isTauri || document.hasFocus() || hovered));
+    // bấm X ẩn xuống khay: chuột không kịp "rời" cửa sổ nên phải tự bỏ trạng thái đang trỏ chuột
+    const offHidden = onAppHidden((h) => { if (h) hovered = false; upd(); });
     const enter = () => { hovered = true; upd(); };
     const leave = () => { hovered = false; upd(); };
     window.addEventListener("focus", upd);
@@ -65,6 +68,7 @@ function useActive() {
       document.removeEventListener("visibilitychange", upd);
       document.documentElement.removeEventListener("mouseenter", enter);
       document.documentElement.removeEventListener("mouseleave", leave);
+      offHidden();
     };
   }, []);
   return active;

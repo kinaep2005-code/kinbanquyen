@@ -12,7 +12,7 @@ use sysinfo::{Networks, System};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, State, WindowEvent,
+    AppHandle, Emitter, Manager, State, WindowEvent,
 };
 
 /// Giữ trạng thái đo giữa các lần gọi (CPU và tốc độ mạng cần so với lần đo trước).
@@ -301,6 +301,7 @@ fn show_main(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        let _ = w.emit("window-shown", ());
     }
 }
 
@@ -388,6 +389,8 @@ pub fn run() {
                 if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
+                    // báo giao diện: ngừng vẽ 3D, tắt mọi tiếng hiệu ứng / ngoài vườn
+                    let _ = window.emit("window-hidden", ());
                 }
             }
         })
