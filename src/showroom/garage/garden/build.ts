@@ -1001,8 +1001,10 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       B.limestone.add(worldUV(P0(box(-wdt / 2 - 0.01, 0.82, 0, wdt / 2 + 0.01, 0.85, 0.52, 1))), "#f0ede7", { ray: false });
       for (let i = 0; i < sinks; i++) {
         const x = sinks === 1 ? 0 : (i - 0.5) * wdt * 0.5;
-        B.gloss.add(P0(rbox(0.46, 0.13, 0.36, 0.05, 3).translate(x, 0.915, 0.26)), "#f6f4ef", { ray: false });
-        B.dark.add(P0(box(x - 0.18, 0.979, 0.12, x + 0.18, 0.981, 0.4, 1)), "#c9c6c0", { ray: false });
+        // chậu sứ đặt bàn: thành mỏng, lòng chậu trũng
+        const bowl = new THREE.LatheGeometry([[0, 0], [0.16, 0], [0.2, 0.025], [0.215, 0.13], [0.2, 0.13], [0.185, 0.035], [0.15, 0.02], [0, 0.02]].map(([a, b]) => new THREE.Vector2(a, b)), 40);
+        B.gloss.add(P0(bowl.scale(1.12, 1, 0.82).translate(x, 0.85, 0.27)), "#f6f4ef", { ray: false });
+        B.metal.add(P0(new THREE.CylinderGeometry(0.02, 0.02, 0.004, 16).translate(x, 0.872, 0.27)), "#c9c9cb");
         B.metal.add(P0(new THREE.CylinderGeometry(0.011, 0.011, 0.17, 10).rotateX(Math.PI / 2).translate(x, 1.12, 0.085)), "#d4d4d6");
       }
       // gương: đèn LED hắt sau lưng tạo viền sáng
