@@ -1602,7 +1602,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         }
         // ghế công thái học: chân sao 5 cánh, bánh xe, piston, đệm ngồi, lưng lưới, tay vịn, gối đầu
         {
-          const CM = DM.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI + 0.18).setPosition(0.05, 0, 1.35));
+          const CM = DM.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI + 0.65).setPosition(-0.42, 0, 1.32));
           const R = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(CM));
           for (let i = 0; i < 5; i++) {
             const a = (i / 5) * Math.PI * 2;
