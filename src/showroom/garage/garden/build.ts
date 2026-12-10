@@ -1019,7 +1019,10 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       B.gloss.add(P0(rbox(0.37, 0.3, 0.55, 0.13, 4).translate(0, 0.43, 0.275)), "#f6f4ef", { ray: false });
       B.gloss.add(P0(rbox(0.37, 0.025, 0.5, 0.012, 2).translate(0, 0.592, 0.27)), "#f8f6f2", { ray: false });
       B.plain.add(P0(box(-0.11, 0.98, 0, 0.11, 1.13, 0.012, 1)), "#232325", { ray: false });
-      B.gloss.add(P0(rbox(0.5, 0.12, 0.012, 0.004).translate(-0.6, 1.0, 0.07)), "#d4d4d6", { ray: false });
+      // móc giấy + thanh treo khăn inox
+      B.metal.add(P0(new THREE.CylinderGeometry(0.009, 0.009, 0.5, 10).rotateZ(Math.PI / 2).translate(-0.62, 1.0, 0.06)), "#cfcfd1");
+      for (const x of [-0.85, -0.39]) B.metal.add(P0(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 8).rotateX(Math.PI / 2).translate(x, 1.0, 0.03)), "#cfcfd1");
+      B.fabric.add(worldUV(P0(box(-0.8, 0.62, 0.052, -0.44, 1.01, 0.068, 1))), "#ece6da", { ray: false, dirK: 0.3 });
     };
     /** buồng tắm đứng: khay đá sẫm, ốp đá sau lưng, sen trần, hốc đèn, rãnh thoát dài; kính theo danh sách cạnh */
     const shower = (w: Wing, ua: number, ub: number, va: number, vb: number, y: number, panes: ["u" | "v", number, number, number][]) => {
