@@ -88,7 +88,11 @@ function dropPlane(a: THREE.Vector3, b: THREE.Vector3, U: THREE.Vector3) {
 }
 
 /** hold: đang chạy intro (cửa cuốn) → chờ intro xong mới dựng để không làm khựng hoạt cảnh */
-export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
+/** lớp riêng của khu vườn: camera chính nhìn thấy, còn sàn gương gara (chỉ nhìn lớp 0) có thể bỏ qua
+ * để khỏi vẽ lại cả khu vườn lần thứ hai mỗi khung hình */
+export const GARDEN_LAYER = 1;
+
+export function Garden({ room, hold = false, reflect = true }: { room: Room; hold?: boolean; reflect?: boolean }) {
   const [ready, setReady] = useState<Ready | null>(null);
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -144,6 +148,7 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
 
   // chụp môi trường quanh hồ
   const wet = useRef<THREE.Group>(null!);
+  const root = useRef<THREE.Group>(null);
   const cap = useRef({ frames: 0, shots: 0, t: 0, rt: null as THREE.WebGLCubeRenderTarget | null, env: null as THREE.WebGLRenderTarget | null });
   useEffect(() => {
     cap.current.frames = 0;
@@ -226,6 +231,7 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     HOME_U.value.set(d.center.x, d.center.z);
     if (!c.rt) c.rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cam = new THREE.CubeCamera(0.05, 400, c.rt);
+    cam.children.forEach((o) => o.layers.enable(GARDEN_LAYER));
     cam.position.copy(d.probe);
     wet.current.visible = false;
     const fxVis = fx.current.visible;
@@ -246,13 +252,20 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     c.env = env;
   });
 
+  // máy yếu: sàn gương gara thôi phản chiếu khu vườn (vật thể vườn chuyển sang lớp riêng)
+  useEffect(() => {
+    root.current?.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) o.layers.set(reflect ? 0 : GARDEN_LAYER);
+    });
+  }, [reflect, ready, mats, models]);
+
   // đèn chớp luôn có trong cảnh (cường độ 0 khi không chớp) để thêm/bớt đèn không bắt dựng lại shader xe
   const boltLight = <directionalLight ref={bolt} color="#c7d4ff" intensity={0} />;
   if (!ready || !mats) return boltLight;
   const { data } = ready;
   HOME_U.value.set(data.center.x, data.center.z);
   return (
-    <group>
+    <group ref={root}>
       {boltLight}
       <group ref={fx}>
         <mesh ref={rainMesh} geometry={rainGeo} material={rainMat} renderOrder={4} frustumCulled={false} visible={false} />

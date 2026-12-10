@@ -402,11 +402,14 @@ export default function App() {
     if (anyOpen) sfx.open();
   }, [anyOpen, panel]);
 
+  // đang đi dạo bằng W A S D: ẩn bảng game, tắt phím chọn / mở game
+  const [walking, setWalking] = useState(false);
+
   // Bàn phím: ← → chọn, Enter mở
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.defaultPrevented || intro || running || launch || riotAsk || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.defaultPrevented || walking || intro || running || launch || riotAsk || dialog.open || settingsOpen || scanOpen || panel === "accounts" || panel === "prep" || (!!panel && e.key === "Enter") || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
       if (e.key === "ArrowRight") { e.preventDefault(); selectIndex(selIndex + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); selectIndex(selIndex - 1); }
       if (e.key === "Home") selectIndex(0);
@@ -415,7 +418,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [intro, running, launch, riotAsk, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
+  }, [walking, intro, running, launch, riotAsk, dialog.open, settingsOpen, scanOpen, panel, selIndex, selectIndex, activate, entries.length]);
 
   // Lăn chuột để xoay vòng trưng bày
   const lastWheel = useRef(0);
@@ -431,9 +434,9 @@ export default function App() {
     <div className="app">
       <TitleBar update={updater.state} onInstall={updater.install} />
 
-      <div className={`stage ${launch ? "is-launching" : ""} ${intro ? "is-intro" : ""}`} onWheel={launch || intro ? undefined : onWheel}>
+      <div className={`stage ${launch ? "is-launching" : ""} ${intro ? "is-intro" : ""}`} onWheel={launch || intro || walking ? undefined : onWheel}>
         <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active}
-          launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} />
+          launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} onWalk={setWalking} />
         {intro && (
           <div className={`intro-overlay ${introAt !== null ? "is-started" : ""}`} aria-hidden>
             <div className="intro-skip">Bấm phím bất kỳ để bỏ qua</div>
@@ -453,7 +456,7 @@ export default function App() {
         <TopBar category={category} counts={counts} onCategory={(c) => { setCategory(c); setSelectedId(""); }}
           query={query} onQuery={setQuery} stats={stats} onAdd={openAdd} onSettings={() => setSettingsOpen(true)} />
 
-        {ready && (
+        {ready && !walking && (
           <InfoPanel item={selItem} position={`${selIndex + 1} / ${entries.length}`}
             onLaunch={() => selItem && launchItem(selItem)} onAdd={openAdd} onScan={() => setScanOpen(true)}
             onEdit={() => selItem && setDialog({ open: true, editing: selItem })}
@@ -472,8 +475,10 @@ export default function App() {
             onRemove={() => selItem && lib.remove(selItem.id).then(() => { sfx.thud(); notify(`Đã xóa ${selItem.name} khỏi thư viện`); })} />
         )}
 
-        <div className="hint" key={query && filtered.length === 0 ? "nf" : "hint"}>
-          {query && filtered.length === 0
+        <div className="hint" key={walking ? "walk" : query && filtered.length === 0 ? "nf" : "hint"}>
+          {walking
+            ? "W A S D: đi · kéo chuột: nhìn quanh · trỏ chuột vào xe: bật đèn · bấm vào xe: về lại xe và bảng game · Esc: thoát đi dạo"
+            : query && filtered.length === 0
             ? `Không tìm thấy “${query}”`
             : "Kéo chuột: xoay camera · chuột phải: dời · lăn chuột: gần xa · W A S D: đi dạo quanh biệt thự · bấm xe: tới xe đó · Esc: toàn cảnh · nháy đúp / Enter: mở"}
         </div>

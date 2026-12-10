@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, MeshReflectorMaterial } from "@react-three/drei";
 import * as THREE from "three";
 import { room as dimState, useDim, useLamp } from "./dim";
@@ -18,7 +18,8 @@ export const blackEnv = (() => {
 const mid = (r: Room) => ({ cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, w: r.x1 - r.x0, d: r.z1 - r.z0 });
 
 /* ---------- sàn: gương đen, phản chiếu mạnh ở góc xiên, yếu khi nhìn thẳng xuống ---------- */
-export function Floor({ room, onClick }: { room: Room; onClick?: () => void }) {
+/** res: độ phân giải ảnh phản chiếu (máy yếu hạ xuống cho nhẹ) */
+export function Floor({ room, onClick, res = 1024 }: { room: Room; onClick?: () => void; res?: number }) {
   const { cx, cz, w, d } = mid(room);
   const tile = useMemo(() => {
     const t = tileTexture().clone();
@@ -51,7 +52,7 @@ export function Floor({ room, onClick }: { room: Room; onClick?: () => void }) {
     <>
       <mesh rotation-x={-Math.PI / 2} position={[cx, 0, cz]} receiveShadow onClick={(e) => e.delta < 6 && onClick?.()}>
         <planeGeometry args={[w, d]} />
-        <MeshReflectorMaterial ref={ref as never} map={tile} envMap={blackEnv} blur={[6, 3]} resolution={1024} mixBlur={0.05} mixStrength={26}
+        <MeshReflectorMaterial ref={ref as never} map={tile} envMap={blackEnv} blur={[6, 3]} resolution={res} mixBlur={0.05} mixStrength={26}
           roughness={0.15} metalness={0} depthScale={0} mirror={0} color="#ffffff" />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[cx, 0.003, cz]} renderOrder={1}>
@@ -198,8 +199,17 @@ function TrackLight({ f, aim, all, full, gain, idx, best }: { f: Fixture; aim: T
  * Dàn đèn trần bám theo xe: `target` là xe cần chiếu, điểm rọi trượt mượt từ xe này sang xe kia.
  * `full`: lúc bấm CHƠI phòng tối bớt nhưng dàn đèn vẫn rọi đủ sáng vào xe đang khởi động.
  */
-export function TrackingSpots({ spots, target, full = false, gain = 1 }: { spots: Spot[]; target: Spot; full?: boolean; gain?: number }) {
+export function TrackingSpots({ spots, target, full = false, gain = 1, live = false }: { spots: Spot[]; target: Spot; full?: boolean; gain?: number; live?: boolean }) {
   const fixtures = useMemo(() => fixturesOf(spots), [spots]);
+  // bóng đổ của đèn rọi chỉ vẽ lại khi có gì thay đổi (đèn đang xoay sang xe khác, xe đang nổ máy / intro),
+  // còn lại vẽ lại thưa (2 lần/giây, cho xe vừa tải xong) — đỡ cả một lượt vẽ cảnh mỗi khung hình
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    return () => void (gl.shadowMap.autoUpdate = true);
+  }, [gl]);
+  const st = useMemo(() => ({ x: NaN, z: NaN, best: -1, dirty: 3, t: 0 }), []);
   // độ rọi chuyển mượt cùng lúc với điểm rọi trượt sang xe khác
   const g = useMemo(() => ({ k: gain }), []); // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,6 +226,16 @@ export function TrackingSpots({ spots, target, full = false, gain = 1 }: { spots
       const wgt = weightOf(f, aim);
       if (wgt > bw) (bw = wgt), (best.i = i);
     });
+    if (Math.abs(aim.x - st.x) + Math.abs(aim.z - st.z) > 1e-4 || best.i !== st.best) st.dirty = 3;
+    st.x = aim.x;
+    st.z = aim.z;
+    st.best = best.i;
+    st.t += dt;
+    if (live || st.dirty > 0 || st.t > 0.5) {
+      gl.shadowMap.needsUpdate = true;
+      st.t = 0;
+      st.dirty--;
+    }
   });
   return (
     <>

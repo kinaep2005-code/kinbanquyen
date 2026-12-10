@@ -1,5 +1,6 @@
 import { CATEGORIES, type Category } from "../library/types";
 import type { SystemStats } from "../lib/useSystemStats";
+import { useMeasuredFps, usePerf } from "../lib/perf";
 import { GB } from "../lib/format";
 import { useInk } from "../lib/useInk";
 
@@ -40,6 +41,7 @@ export function TopBar({ category, counts, onCategory, query, onQuery, stats, on
         <div className="telemetry" title="Tài nguyên máy">
           <span>CPU <b>{Math.round(stats.cpu)}%</b></span>
           <span>RAM <b>{(stats.memUsed / GB).toFixed(1)}</b>/{(stats.memTotal / GB).toFixed(0)} GB</span>
+          <FpsStat />
         </div>
         <button className="btn btn-primary" onClick={onAdd}>+ Thêm</button>
         <button className="icon-btn" onClick={onSettings} aria-label="Cài đặt" title="Cài đặt">
@@ -51,4 +53,11 @@ export function TopBar({ category, counts, onCategory, query, onQuery, stats, on
       </div>
     </div>
   );
+}
+
+/** số khung hình thật mỗi giây của gara (bật trong Cài đặt) */
+function FpsStat() {
+  const { showFps } = usePerf();
+  const fps = useMeasuredFps();
+  return showFps ? <span>FPS <b>{fps}</b></span> : null;
 }

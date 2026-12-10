@@ -14,7 +14,8 @@ import { addCardTexture } from "../library/covers";
 import { applyDim, room as roomLight } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
 import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
-import { Garden } from "./garage/Garden";
+import { GARDEN_LAYER, Garden } from "./garage/Garden";
+import { reportFps, usePerf } from "../lib/perf";
 
 export type Entry = LibraryItem | "add";
 
@@ -108,6 +109,8 @@ type SlotProps = {
   hovered: boolean;
   /** dàn đèn trần đang rọi vào xe này (xe khác chìm trong tối) */
   lit: boolean;
+  /** vòng sáng quanh bục (khi đi dạo: chỉ xe đang trỏ chuột) */
+  lamps: boolean;
   priority: number;
   onHover: (on: boolean) => void;
   onPick: () => void;
@@ -126,7 +129,7 @@ const paintAlbedo = (color: string) => {
   return Math.min(PAINT_CAP, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
 };
 
-function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onPick, onActivate, launchAt, intro, onReady, onLoaded, onAlbedo }: SlotProps) {
+function Slot({ entry, car, spot, selected, hovered, lit, lamps, priority, onHover, onPick, onActivate, launchAt, intro, onReady, onLoaded, onAlbedo }: SlotProps) {
   const root = useRef<THREE.Group>(null!);
   const body = useRef<THREE.Group>(null!);
   const appear = useRef(0);
@@ -190,7 +193,7 @@ function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onP
       }
       m.envMapIntensity = sh.k * scene.environmentIntensity;
     }
-    glow.current = THREE.MathUtils.damp(glow.current, launchAt !== null ? 0.8 + 0.2 * Math.sin(performance.now() / 90) : selected ? 1 : hovered ? 0.5 : 0, 6, dt);
+    glow.current = THREE.MathUtils.damp(glow.current, launchAt !== null ? 0.8 + 0.2 * Math.sin(performance.now() / 90) : lamps ? 1 : hovered ? 0.5 : 0, 6, dt);
   });
 
   const over = (e: ThreeEvent<PointerEvent>) => {
@@ -249,12 +252,14 @@ function Slot({ entry, car, spot, selected, hovered, lit, priority, onHover, onP
 const ENV_NORMAL = 0.9;
 const DARK_ENV = 0.04;
 
-function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd }: Props) {
+function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd, onWalk, tier }: Props & { tier: Tier }) {
   const scene = useThree((s) => s.scene);
   const size = useThree((s) => s.size);
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const [hover, setHover] = useState<number | null>(null);
+  // đang đi dạo bằng W A S D: bảng game ẩn, dàn đèn chỉ bật khi trỏ chuột vào xe
+  const [walking, setWalking] = useState(false);
   // xe được dàn đèn trần rọi: xe đang bấm CHƠI, không thì xe đang trỏ chuột, không thì xe trỏ gần nhất / xe vừa chọn
   const [sticky, setSticky] = useState(selected);
   useEffect(() => setSticky(selected), [selected]);
@@ -277,12 +282,16 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const layoutKey = `${room.z1}|${entries.length}`;
   const sel = spotOf[selected];
   const launchIndex = launch ? entries.findIndex((e) => e !== "add" && e.id === launch.id) : -1;
-  const litIndex = launchIndex >= 0 ? launchIndex : hover ?? sticky;
+  const litIndex = launchIndex >= 0 ? launchIndex : walking ? hover ?? -1 : hover ?? sticky;
   useEffect(() => void (launchIndex >= 0 && setSticky(launchIndex)), [launchIndex]);
-  const litSpot = spotOf[litIndex] ?? spots[0];
+  // đi dạo mà không trỏ vào xe nào: đèn tắt dần tại chỗ (điểm rọi đứng yên, không trượt về xe cũ)
+  const lastSpot = useRef<Spot | null>(null);
+  if (spotOf[litIndex]) lastSpot.current = spotOf[litIndex];
+  const litSpot = spotOf[litIndex] ?? lastSpot.current ?? spots[0];
+  const lightsOff = walking && litIndex < 0;
   const [albedos, setAlbedos] = useState<Record<string, number>>({});
   const keyOf = (e: Entry | undefined) => (e === undefined ? "" : e === "add" ? "add" : e.id);
-  const litGain = spotGainOf(albedos[keyOf(entries[litIndex])] ?? 0.15);
+  const litGain = lightsOff ? 0 : spotGainOf(albedos[keyOf(entries[litIndex])] ?? 0.15);
 
   // ---- camera ----
   // dời khung hình sang trái một chút: xe đứng lệch phải, cân với bảng tên game ở góc trái dưới
@@ -291,6 +300,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     c.setViewOffset(size.width, size.height, -size.width * 0.06, 0, size.width, size.height);
     c.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
+  // camera chính nhìn thấy cả lớp khu vườn (sàn gương thì tuỳ mức chất lượng)
+  useEffect(() => void camera.layers.enable(GARDEN_LAYER), [camera]);
   const cam = useRef<Cam | null>(null);
   if (!cam.current) {
     const start = sel ? focusOf(sel) : overviewOf(room);
@@ -474,9 +485,15 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const pos = useMemo(() => new THREE.Vector3(), []);
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const lastLaunch = useRef(false);
+  const walkWas = useRef(false);
   useFrame((_, dt) => {
     const c = cam.current!;
     const r = room;
+    if (c.walk !== walkWas.current) {
+      walkWas.current = c.walk;
+      setWalking(c.walk);
+      onWalk?.(c.walk);
+    }
     // đèn phòng
     if (introClock !== null) {
       const t = introTime(introClock);
@@ -654,16 +671,16 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       </Environment>
       <hemisphereLight args={["#fffaf2", "#0a0a0c", 0.06]} />
 
-      <Floor room={room} />
+      <Floor room={room} res={tier.floor} />
       <Ceiling room={room} />
       <Glazing room={room} />
       <Podium shadowKey={shadowKey} />
-      <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} gain={litGain} />
-      <Garden room={room} hold={introClock !== null} />
+      <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} gain={litGain} live={launchIndex >= 0 || introClock !== null} />
+      <Garden room={room} hold={introClock !== null} reflect={tier.gardenReflect} />
 
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} spot={spotOf[i]}
-          selected={i === selected} hovered={i === hover} lit={i === litIndex} priority={Math.abs(i - selected)}
+          selected={i === selected} hovered={i === hover} lit={i === litIndex} lamps={walking ? i === hover : i === selected} priority={Math.abs(i - selected)}
           onHover={(on) => hoverSlot(i, on)} onPick={() => pick(i)} onActivate={() => onActivate(i)}
           launchAt={i === launchIndex && launch ? launch.at : null} intro={i === selected ? introClock : null}
           onReady={i === selected ? markReady : undefined} onLoaded={bump}
@@ -677,10 +694,11 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
         </group>
       )}
 
+      {/* bộ hậu kỳ dựng một lần, đổi mức chất lượng chỉ bật/tắt hiệu ứng (dựng lại giữa chừng làm hỏng bộ đệm độ sâu) */}
       <EffectComposer multisampling={4}>
         {/* ngưỡng trên mức sơn xe được rọi: chỉ đèn (vật phát sáng) mới loè, thân xe trắng không bị quầng sáng */}
         {/* bóng che khuất theo màn hình: góc tường, chân xe, hốc bánh, khe nội thất tối lại tự nhiên */}
-        <N8AO aoRadius={0.55} distanceFalloff={0.35} intensity={2.4} quality="medium" halfRes color="black" />
+        <N8AO enabled={!!tier.ao} aoRadius={0.55} distanceFalloff={0.35} intensity={2.4} quality={tier.ao ?? "performance"} halfRes color="black" />
         <Bloom mipmapBlur luminanceThreshold={1.4} luminanceSmoothing={0.3} intensity={0.75} radius={0.7} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       </EffectComposer>
@@ -703,20 +721,104 @@ type Props = {
   intro: boolean;
   onIntroStart?: (at: number) => void;
   onIntroEnd?: () => void;
+  /** báo khi bắt đầu / thôi đi dạo bằng W A S D */
+  onWalk?: (walking: boolean) => void;
 };
+
+/* ---------- chất lượng đồ hoạ & tốc độ khung hình ---------- */
+type Tier = { dpr: number; ao: "medium" | "performance" | null; floor: number; gardenReflect: boolean };
+/** 0 = thấp, 1 = trung bình, 2 = cao */
+const TIERS: Tier[] = [
+  { dpr: 1, ao: null, floor: 256, gardenReflect: false },
+  { dpr: 1.25, ao: "performance", floor: 512, gardenReflect: false },
+  { dpr: 1.5, ao: "medium", floor: 1024, gardenReflect: true },
+];
+const FIXED_TIER = { auto: 2, high: 2, medium: 1, low: 0 } as const;
+
+/**
+ * Tự vẽ từng khung hình theo nhịp đặt sẵn (mặc định 120 khung hình/giây) thay cho vòng lặp mặc định của
+ * R3F (luôn bám theo tần số quét màn hình). Đo số khung hình thật mỗi giây; ở chế độ tự động, máy không
+ * theo kịp thì hạ chất lượng, dư sức lâu thì nâng lại.
+ */
+function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps: number; auto: boolean; tier: number; onTier: (t: number) => void }) {
+  const advance = useThree((s) => s.advance);
+  const tierRef = useRef(tier);
+  tierRef.current = tier;
+  const onTierRef = useRef(onTier);
+  onTierRef.current = onTier;
+  const memo = useRef({ peakRaf: 0, banned: [false, false, false], raisedAt: -1e9 });
+  useEffect(() => {
+    if (!active) return;
+    const interval = fps > 0 ? 1000 / fps : 0;
+    const m = memo.current;
+    let id = 0;
+    let next = 0;
+    let frames = 0;
+    let rafs = 0;
+    let win = performance.now();
+    let settleUntil = win + 8000; // vừa mở / vừa đổi mức: đợi cảnh dựng xong, shader dịch xong rồi mới đo
+    let slow = 0;
+    let fast = 0;
+    const loop = (t: number) => {
+      id = requestAnimationFrame(loop);
+      rafs++;
+      if (interval) {
+        if (t + 1 < next) return;
+        next += interval;
+        if (next < t) next = t;
+      }
+      advance(t);
+      frames++;
+      if (t - win < 1000) return;
+      const sec = (t - win) / 1000;
+      const got = frames / sec;
+      m.peakRaf = Math.max(m.peakRaf, rafs / sec);
+      frames = rafs = 0;
+      win = t;
+      reportFps(Math.round(got));
+      if (!auto || t < settleUntil) return;
+      // mục tiêu: nhịp đặt sẵn, nhưng không quá tần số quét màn hình (khi không tắt được đồng bộ dọc)
+      const goal = Math.min(interval ? fps : 144, m.peakRaf * 0.98);
+      const T = tierRef.current;
+      slow = got < goal * 0.88 ? slow + 1 : 0;
+      fast = got >= goal * 0.97 ? fast + 1 : 0;
+      if (slow >= 3 && T > 0) {
+        // vừa nâng lên mức này mà lại tụt ngay → máy không kham nổi, thôi không thử lại
+        if (t - m.raisedAt < 20000) m.banned[T] = true;
+        onTierRef.current(T - 1);
+        slow = fast = 0;
+        settleUntil = t + 3000;
+      } else if (fast >= 10 && T < 2 && !m.banned[T + 1]) {
+        m.raisedAt = t;
+        onTierRef.current(T + 1);
+        slow = fast = 0;
+        settleUntil = t + 3000;
+      }
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [active, fps, auto, advance]);
+  return null;
+}
 
 export function Showroom(props: Props) {
   const { active } = props;
+  const perf = usePerf();
+  const [autoTier, setAutoTier] = useState(2);
+  const auto = perf.quality === "auto";
+  const tierN = auto ? autoTier : FIXED_TIER[perf.quality];
+  const tier = TIERS[tierN];
   return (
     <Canvas
       className="showroom-canvas"
-      frameloop={active ? "always" : "demand"}
-      dpr={[1, 1.5]}
+      frameloop={active ? "never" : "demand"}
+      dpr={[1, tier.dpr]}
       shadows={{ type: THREE.PCFShadowMap }}
       gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}
       camera={{ position: [6, 2, 6], fov: 40, near: 0.1, far: 240 }}
     >
-      <Scene {...props} />
+      <FrameDriver active={active} fps={perf.fps} auto={auto} tier={tierN} onTier={setAutoTier} />
+      <Scene {...props} tier={tier} />
     </Canvas>
   );
 }

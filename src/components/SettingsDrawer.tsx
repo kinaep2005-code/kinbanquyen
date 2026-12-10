@@ -9,6 +9,7 @@ import { load, save } from "../lib/storage";
 import { ENGINE_SOUNDS, getSfxSettings, setSfxSettings, sfx, type EngineSound } from "../lib/sfx";
 import { DAY_MODES, WEATHER_MODES, getDayMode, getWeatherMode, setDayMode, setWeatherMode, type DayMode, type WeatherMode } from "../showroom/garage/garden/weather";
 import { getWeatherSound, setWeatherSound } from "../lib/weatherSound";
+import { FPS_OPTIONS, QUALITY_OPTIONS, setPerf, usePerf, type Quality } from "../lib/perf";
 
 type Props = {
   open: boolean;
@@ -40,6 +41,7 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
   const [weather, setWeather] = useState(getWeatherMode);
   const [weatherSnd, setWeatherSnd] = useState(getWeatherSound);
   const [dayMode, setDayModeS] = useState(getDayMode);
+  const perf = usePerf();
   const [soundMsg, setSoundMsg] = useState("");
   const chooseEngine = async () => {
     if (!isTauri) return setSoundMsg("Chỉ chọn được trong app");
@@ -101,6 +103,34 @@ export function SettingsDrawer({ open, onClose, autostart, updater }: Props) {
             className={`switch ${introOn ? "is-on" : ""}`} onClick={() => { save("cockpit.intro", !introOn); setIntroOn(!introOn); }}>
             <span className="switch-knob" />
           </button>
+        </section>
+
+        <section className="setting setting-col">
+          <div className="setting-row">
+            <div>
+              <div className="setting-title">Tốc độ khung hình & đồ hoạ</div>
+              <div className="setting-desc">Số khung hình tối đa mỗi giây của gara. Chất lượng tự động: máy không theo kịp thì tự hạ độ nét, bóng khuất, phản chiếu sàn; dư sức thì nâng lại</div>
+            </div>
+          </div>
+          <div className="setting-actions setting-fx">
+            <select className="select" style={{ flex: 1 }} aria-label="Số khung hình tối đa" value={perf.fps}
+              onChange={(e) => setPerf({ fps: Number(e.target.value) })}>
+              {FPS_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+          </div>
+          <div className="setting-actions setting-fx" style={{ marginTop: 6 }}>
+            <select className="select" style={{ flex: 1 }} aria-label="Chất lượng đồ hoạ" value={perf.quality}
+              onChange={(e) => setPerf({ quality: e.target.value as Quality })}>
+              {QUALITY_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+          </div>
+          <div className="setting-row" style={{ marginTop: 10 }}>
+            <div className="setting-desc">Hiện số khung hình (FPS) trên thanh trên cùng</div>
+            <button role="switch" aria-checked={perf.showFps} aria-label="Hiện FPS"
+              className={`switch ${perf.showFps ? "is-on" : ""}`} onClick={() => setPerf({ showFps: !perf.showFps })}>
+              <span className="switch-knob" />
+            </button>
+          </div>
         </section>
 
         <section className="setting setting-col">
