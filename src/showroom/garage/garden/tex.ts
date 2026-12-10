@@ -682,3 +682,20 @@ export async function gardenTextures(yieldFn: () => Promise<void>): Promise<Gard
   CACHE = makeAll(out);
   return CACHE;
 }
+
+/** sàn gỗ sồi trong nhà: ảnh chụp thật (Poly Haven, CC0), một ô ảnh = 1,7 m; nạp một lần */
+let OAK: Promise<{ map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }> | null = null;
+export function oakFloor() {
+  if (OAK) return OAK;
+  const L = new THREE.TextureLoader();
+  OAK = Promise.all(["diff", "nor", "rough"].map((n) => L.loadAsync(`/textures/wood_floor/${n}.jpg`))).then(([map, normalMap, roughnessMap]) => {
+    for (const t of [map, normalMap, roughnessMap]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(1 / 1.7, 1 / 1.7);
+      t.anisotropy = 8;
+    }
+    map.colorSpace = THREE.SRGBColorSpace;
+    return { map, normalMap, roughnessMap };
+  });
+  return OAK;
+}

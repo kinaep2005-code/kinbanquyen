@@ -4,7 +4,7 @@ import type { ModelBins, ModelId } from "./models";
 
 /** các nhóm vật liệu của khu vườn (mỗi nhóm gộp thành một lần vẽ) */
 export const BIN_NAMES = [
-  "limestone", "granite", "ribbed", "concrete", "teak", "teakDark", "fabric", "plain", "gloss", "metal", "dark",
+  "limestone", "granite", "ribbed", "concrete", "oak", "paint", "teak", "teakDark", "fabric", "plain", "gloss", "metal", "dark",
   "terrain", "mulch", "pebbles", "eucBark", "oliveBark",
   "euc", "shrubA", "shrubB", "shrubC", "olive", "box", "frond", "blade", "glow",
 ] as const;

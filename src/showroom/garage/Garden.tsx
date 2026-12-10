@@ -10,7 +10,7 @@ import { glassDropMat, rainGeometry, rainMat } from "./garden/rain";
 import { HAZE_TARGET, W, setShelters, thunderListeners, updateWeather } from "./garden/weather";
 import { renderSunShadow } from "./garden/sun";
 import { feedWeatherSound, thunder } from "../../lib/weatherSound";
-import { gardenTextures, type GardenTex } from "./garden/tex";
+import { gardenTextures, oakFloor, type GardenTex } from "./garden/tex";
 import { ENVU, TIME, flameMat, jetMat, particleMat, sheetMat, skyMat, waterMat } from "./garden/water";
 
 /*
@@ -20,11 +20,12 @@ import { ENVU, TIME, flameMat, jetMat, particleMat, sheetMat, skyMat, waterMat }
  * phản chiếu đúng cây, tường, đèn — chụp lại vài lần khi xe và đèn gara đã sáng đủ.
  */
 
-type Ready = { data: GardenData; tex: GardenTex };
+type Oak = Awaited<ReturnType<typeof oakFloor>>;
+type Ready = { data: GardenData; tex: GardenTex; oak: Oak };
 const cache = new Map<string, GardenData>();
 
 let MATS: Record<BinName | "glass", THREE.Material> | null = null;
-function materials(T: GardenTex) {
+function materials(T: GardenTex, oak: Oak) {
   if (MATS) return MATS;
   const leaf = (map: THREE.Texture, rough = 0.6) => extMat({ map, roughness: rough, spec: 0.5, env: 0.35, leaf: true, alphaTest: 0.42, side: THREE.DoubleSide });
   const glass = new THREE.MeshStandardMaterial({ color: "#9fb6bd", transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0, depthWrite: false, side: THREE.DoubleSide, fog: false, envMapIntensity: 1.6 });
@@ -34,6 +35,9 @@ function materials(T: GardenTex) {
     granite: extMat({ puddles: true, ...T.granite, roughness: 0.62, normalScale: 1.1, spec: 1.4, env: 0.9 }),
     ribbed: extMat({ ...T.ribbed, roughness: 0.38, normalScale: 1.5, spec: 1.8, env: 1.1 }),
     concrete: extMat({ puddles: true, ...T.concrete, roughness: 0.82, normalScale: 0.9, spec: 0.6, env: 0.45 }),
+    // sàn gỗ sồi trong nhà (ảnh thật) và tường sơn mịn
+    oak: extMat({ ...oak, roughness: 1, normalScale: 0.8, spec: 1.0, env: 0.55 }),
+    paint: extMat({ roughness: 0.82, spec: 0.35, env: 0.25 }),
     teak: extMat({ puddles: true, wetDark: 0.58, ...T.teak, roughness: 0.48, normalScale: 0.7, spec: 1.0, env: 0.7 }),
     teakDark: extMat({ ...T.teakDark, roughness: 0.5, normalScale: 0.7, spec: 0.9, env: 0.6 }),
     fabric: extMat({ wetDark: 0.7, ...T.fabric, roughness: 0.95, normalScale: 0.6, spec: 0.25, env: 0.25 }),
@@ -98,7 +102,7 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     let alive = true;
     const room = roomRef.current;
     const t = setTimeout(async () => {
-      const tex = await gardenTextures(slicer(12));
+      const [tex, oak] = await Promise.all([gardenTextures(slicer(12)), oakFloor()]);
       if (!alive) return;
       let data = cache.get(key);
       if (!data) {
@@ -106,7 +110,7 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
         cache.set(key, data);
         if (cache.size > 3) cache.delete(cache.keys().next().value!);
       }
-      if (alive) setReady({ data, tex });
+      if (alive) setReady({ data, tex, oak });
     }, 250);
     return () => {
       alive = false;
@@ -117,7 +121,7 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
   const mats = useMemo(() => {
     if (!ready) return null;
     if (!ENV.tex) setEnv(skyEnv(gl).texture);
-    return materials(ready.tex);
+    return materials(ready.tex, ready.oak);
   }, [ready, gl]);
   // nội thất mẫu thật: vật liệu gốc (ảnh màu, pháp tuyến, độ nhám/kim loại) + ánh sáng nướng như mọi vật khác
   const models = useMemo(() => {

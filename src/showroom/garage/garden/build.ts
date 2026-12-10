@@ -113,6 +113,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
   }
 
   /** đèn thả cầu kính (mẫu thật) treo từ trần y0, dây dài len; bóng đèn sáng bên trong, nướng ánh sáng xuống dưới */
+  /** sơn tường trong nhà: trắng ngà mịn */
+  const PAINT = "#e7e1d7";
   const pendant = (x: number, y0: number, z: number, s = 1) => {
     const h = (k.models.get("modern_ceiling_lamp_01")?.size.y ?? 0.95) * s;
     place(k, "modern_ceiling_lamp_01", x, y0 - h, z, 0, s);
@@ -583,9 +585,9 @@ export async function buildGarden(room: Room): Promise<GardenData> {
   {
     const cx = (WX0 + WX1) / 2;
     // sàn gỗ trong nhà
-    for (let z = WZ0; z < WZ1; z += 0.2) B.teak.add(shiftUV(worldUV(slabGeo(WX1 - WX0, 0.196, 0.04, 0.002).translate(cx, 0.03, z + 0.1)), r, 3), "#b48d6a", { vary: 0.05 });
-    B.concrete.add(box(WX0, 0, WZ1 - 0.25, WX1, 3.2, WZ1, 1), "#d4c8b4", { ao: [0, 0.5] });
-    B.concrete.add(box(WX0, 0, WZ0, WX0 + 0.25, 6.6, WZ1, 1), "#d4c8b4");
+    B.oak.add(box(WX0, 0.03, WZ0, WX1, 0.07, WZ1, 0.5), "#ffffff", { ray: false });
+    B.paint.add(box(WX0, 0, WZ1 - 0.25, WX1, 3.2, WZ1, 1), PAINT, { ao: [0, 0.5] });
+    B.paint.add(box(WX0, 0, WZ0, WX0 + 0.25, 6.6, WZ1, 1), PAINT);
     solid(WX0, 0, WZ1 - 0.25, WX1, 3.2, WZ1);
     // trần ốp gỗ + đèn âm trần
     for (let x = WX0; x < WX1; x += 0.15) B.teakDark.add(worldUV(box(x + 0.005, 3.08, WZ0 - 1.8, x + 0.145, 3.11, WZ1, 4)), "#8a6446", { vary: 0.06, ray: false });
@@ -617,8 +619,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     B.plain.add(box(WX0, 3.2, WZ0 - 1.8, WX1, 3.7, WZ1, 1), "#3a3836", { vary: 0.02, ray: false });
     for (let z = WZ0 - 1.8; z < WZ0 + 1.2; z += 0.15) B.teak.add(worldUV(box(WX0, 3.7, z + 0.004, WX1 - 1.6, 3.725, z + 0.146, 2)), "#a48262", { vary: 0.06, ray: false });
     // sàn gỗ sồi trong nhà tầng trên (trước đây chỉ có ban công lát gỗ)
-    for (let z = WZ0 + 1.2; z < WZ1 - 0.25; z += 0.2) B.teak.add(shiftUV(worldUV(box(WX0 + 0.25, 3.7, z + 0.002, WX1 - 1.6, 3.725, z + 0.198, 3)), r, 3), "#bb9d7c", { vary: 0.05, ray: false });
-    B.concrete.add(box(WX0, 3.7, WZ1 - 0.25, WX1, 6.6, WZ1, 1), "#d4c8b4");
+    B.oak.add(box(WX0 + 0.25, 3.7, WZ0 + 1.2, WX1 - 1.6, 3.725, WZ1 - 0.25, 0.5), "#f4f0ea", { ray: false });
+    B.paint.add(box(WX0, 3.7, WZ1 - 0.25, WX1, 6.6, WZ1, 1), PAINT);
     B.plain.add(box(WX0, 6.5, WZ0 + 1.2, WX1, 6.6, WZ1, 1), "#b9b0a2", { ray: false });
     for (let x = WX0 + 1.5; x < WX1 - 1.6; x += 2.4) glow(new THREE.CircleGeometry(0.06, 16).rotateX(Math.PI / 2).translate(x, 6.49, WZ0 + 2.6), [6, 4.6, 3.2]);
     B.plain.add(box(WX0, 6.6, WZ0 + 0.2, WX1, 7.0, WZ1, 1), "#3a3836", { vary: 0.02, ray: false });
@@ -817,30 +819,45 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       up(p.x, y, p.z, kk, c, rad, dir?.clone().applyAxisAngle(V(0, 1, 0), yawOf(w)), cone);
     };
     const FL = 3.725, H0 = 3.2, H1 = 3.7, CEIL = 6.5, ROOF = 6.6, TOP = 7.0;
-    const IN = "#d9d1c3", FRAME = "#1a1a1c", FASCIA = "#3a3836";
+    const IN = PAINT, FRAME = "#1a1a1c", FASCIA = "#3a3836";
 
+    /** ô thông tầng của cầu thang: cắt sàn tầng trên trong khoảng u a..b, từ v đến tường sau */
+    const holeOf = new Map<Wing, { a: number; b: number; v: number }>();
+    const cut = (w: Wing, ua: number, ub: number, va: number, vb: number, f: (ua: number, ub: number, va: number, vb: number) => void) => {
+      const h = holeOf.get(w);
+      if (!h || ub <= h.a || ua >= h.b || vb <= h.v) return f(ua, ub, va, vb);
+      if (ua < h.a) f(ua, h.a, va, vb);
+      if (ub > h.b) f(h.b, ub, va, vb);
+      if (va < h.v) f(Math.max(ua, h.a), Math.min(ub, h.b), va, h.v);
+    };
     const shell = (w: Wing) => {
       const { u0, u1, D, g0, g1 } = w;
-      // sàn gỗ sồi hai tầng, dưới là lớp nền tối (khe ván không lộ sáng)
-      B.dark.add(wb(w, u0, 0, -0.05, u1, 0.035, D - 0.25, 2), "#1d1a16", { ray: false });
-      for (let v = 0; v < D - 0.25; v += 0.2) {
-        B.teak.add(shiftUV(wb(w, u0, 0.03, v + 0.002, u1, 0.07, v + 0.198, 3), r, 3), "#c2a585", { vary: 0.05, ray: false });
-        if (v >= 1.2) B.teak.add(shiftUV(wb(w, u0, H1, v + 0.002, u1, FL, v + 0.198, 3), r, 3), "#bb9d7c", { vary: 0.05, ray: false });
-      }
-      // tường sau cao hết hai tầng, đầu hồi đá vôi
-      B.concrete.add(wb(w, u0, 0, D - 0.25, u1, TOP, D, 1), IN, { ao: [0, 0.5] });
+      // sàn gỗ sồi vân thật hai tầng (ảnh chụp sàn gỗ thật, ván dài, thớ gỗ rõ)
+      B.oak.add(wb(w, u0, 0.03, 0, u1, 0.07, D - 0.25, 0.5), "#ffffff");
+      cut(w, u0, u1, 1.2, D - 0.25, (a, b, c, d) => B.oak.add(wb(w, a, H1, c, b, FL, d, 0.5), "#f4f0ea"));
+      // len chân tường sơn trắng
+      B.paint.add(wb(w, u0, 0.07, D - 0.265, u1, 0.16, D - 0.25, 1), "#f1ede6", { ray: false });
+      cut(w, u0, u1, 1.2, D - 0.25, (a, b) => B.paint.add(wb(w, a, FL, D - 0.265, b, FL + 0.09, D - 0.25, 1), "#f1ede6", { ray: false }));
+      // tường sau cao hết hai tầng sơn mịn, đầu hồi đá vôi
+      B.paint.add(wb(w, u0, 0, D - 0.25, u1, TOP, D, 1), IN, { ao: [0, 0.5] });
       ws(w, u0, 0, D - 0.25, u1, TOP, D);
       B.limestone.add(worldUV(wb(w, u0, 0, D, u1, TOP, D + 0.06, 1)), LIME, { ray: false });
       for (const [ua, ub] of [[u0 - 0.06, u0 + 0.2], [u1 - 0.2, u1 + 0.06]] as const) {
         if (w === W2 && ub > u1 - 0.3) continue; // dãy trái nối thẳng vào dãy sau, không có tường hồi ở đó
         B.limestone.add(worldUV(wb(w, ua, 0, -1.25, ub, TOP, D + 0.06, 1)), LIME, { vary: 0.03 });
         ws(w, ua, 0, -1.25, ub, TOP, D);
+        // mặt trong tường hồi sơn mịn như các tường khác
+        const ui = ua < u0 ? ub : ua, du = ua < u0 ? 0.015 : -0.015;
+        B.paint.add(wb(w, Math.min(ui, ui + du), 0.03, 0, Math.max(ui, ui + du), H0, D - 0.25, 1), IN);
+        B.paint.add(wb(w, Math.min(ui, ui + du), H1, 1.21, Math.max(ui, ui + du), CEIL, D - 0.25, 1), IN);
       }
       // trần tầng trệt ốp gỗ, sàn tầng trên dày, mặt đứng sẫm
-      for (let u = u0; u < u1; u += 0.15) B.teakDark.add(worldUV(wb(w, u + 0.005, H0 - 0.12, 0, u + 0.145, H0 - 0.09, D - 0.25, 4)), "#8a6446", { vary: 0.06, ray: false });
-      B.dark.add(wb(w, u0, H0 - 0.09, 0, u1, H0, D - 0.25, 2), "#16130f", { ray: false });
-      B.plain.add(wb(w, u0, H0, -0.05, u1, H1, D - 0.25, 1), FASCIA, { vary: 0.02, ray: false });
-      ws(w, u0, H0, 0, u1, H1, D - 0.25);
+      for (let u = u0; u < u1; u += 0.15) cut(w, u + 0.005, u + 0.145, 0, D - 0.25, (a, b, c, d) => B.teakDark.add(worldUV(wb(w, a, H0 - 0.12, c, b, H0 - 0.09, d, 4)), "#8a6446", { vary: 0.06, ray: false }));
+      cut(w, u0, u1, 0, D - 0.25, (a, b, c, d) => B.dark.add(wb(w, a, H0 - 0.09, c, b, H0, d, 2), "#16130f", { ray: false }));
+      cut(w, u0, u1, -0.05, D - 0.25, (a, b, c, d) => {
+        B.plain.add(wb(w, a, H0, c, b, H1, d, 1), FASCIA, { vary: 0.02, ray: false });
+        ws(w, a, H0, Math.max(0, c), b, H1, d);
+      });
       // ban công tầng trên (lùi 1.2 m): sàn gỗ ngoài trời + lan can kính
       for (let v = 0; v < 1.2; v += 0.15) B.teak.add(worldUV(wb(w, g0, H1, v + 0.004, g1, FL, v + 0.146, 2)), "#a48262", { vary: 0.06, ray: false });
       k.glass.push(wb(w, g0, FL, 0.02, g1, FL + 1.0, 0.04, 20));
@@ -862,7 +879,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       k.glass.push(wb(w, g0, 0, -0.01, g1, H0, 0.01, 20));
       k.glass.push(wb(w, g0, H1, 1.19, g1, CEIL, 1.21, 20));
       // tường đặc tầng trên chỗ không có kính (góc nối hai dãy)
-      if (g0 > u0 + 0.1) B.concrete.add(wb(w, u0, H1, 1.2, g0, CEIL, 1.45, 1), IN, { ray: false });
+      if (g0 > u0 + 0.1) B.paint.add(wb(w, u0, H1, 1.2, g0, CEIL, 1.45, 1), IN, { ray: false });
       // đèn âm trần hai tầng + ánh sáng dội trong phòng
       for (let u = u0 + 1.2; u < u1 - 0.6; u += 2.4) {
         for (const v of [1.6, D - 2.2]) {
@@ -932,6 +949,131 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       up(p.x, y + 1.4, p.z, 0.8, WARM, 3.2);
     };
 
+
+    /* ---- vách ngăn phòng, cửa, thiết bị vệ sinh, tủ quần áo ---- */
+    // hình dựng trong hệ toạ độ dãy nhà (x = u, z = -v) → thế giới
+    const toW = (w: Wing, g: THREE.BufferGeometry) => g.applyMatrix4(w.M);
+    const DOOR_H = 2.12, SKIRT = "#f1ede6", DOORC = "#f1eee8";
+    /** vách sơn trắng dày 12 cm theo trục: "u" = vách nằm tại u = c chạy theo v; "v" = vách tại v = c chạy theo u.
+     *  doors: [đầu, cuối, góc mở] — cánh gỗ sồi bản lề ở đầu, góc dương mở về phía v tăng (vách "v") hoặc u giảm (vách "u") */
+    const wall = (w: Wing, ax: "u" | "v", c: number, a0: number, a1: number, y0: number, y1: number, doors: [number, number, number][] = []) => {
+      const T = 0.06;
+      const bx = (s0: number, e0: number, ya: number, yb: number, t = T) => (ax === "u" ? wb(w, c - t, ya, s0, c + t, yb, e0, 1) : wb(w, s0, ya, c - t, e0, yb, c + t, 1));
+      const piece = (s0: number, e0: number) => {
+        if (e0 - s0 < 0.01) return;
+        B.paint.add(bx(s0, e0, y0, y1), PAINT);
+        B.paint.add(bx(s0, e0, y0, y0 + 0.09, T + 0.012), SKIRT, { ray: false });
+        if (ax === "u") ws(w, c - T, y0, s0, c + T, y1, e0);
+        else ws(w, s0, y0, c - T, e0, y1, c + T);
+      };
+      let s0 = a0;
+      for (const [d0, d1, ang] of [...doors].sort((p, q) => p[0] - q[0])) {
+        piece(s0, d0);
+        B.paint.add(bx(d0, d1, y0 + DOOR_H, y1), PAINT, { ray: false });
+        // khung cửa gỗ sồi ôm hai mặt vách
+        for (const [ja, jb, ya, yb] of [[d0, d0 + 0.045, y0, y0 + DOOR_H], [d1 - 0.045, d1, y0, y0 + DOOR_H], [d0, d1, y0 + DOOR_H - 0.045, y0 + DOOR_H]])
+          B.paint.add(bx(ja, jb, ya, yb, T + 0.014), "#f3f0ea", { ray: false });
+        // cánh cửa gỗ phẳng + tay nắm đen
+        const wd = d1 - d0 - 0.1, H = DOOR_H - 0.06;
+        const hinge = new THREE.Matrix4().makeRotationY((ax === "u" ? Math.PI / 2 : 0) + ang);
+        hinge.setPosition(ax === "u" ? c : d0 + 0.05, y0 + 0.01, ax === "u" ? -(d0 + 0.05) : -c);
+        B.paint.add(toW(w, box(0, 0, -0.02, wd, H, 0.02, 1).applyMatrix4(hinge)), DOORC, { ray: false });
+        for (const sz of [-1, 1]) B.metal.add(toW(w, box(wd - 0.2, 1.02, sz * 0.025 - 0.006, wd - 0.06, 1.04, sz * 0.025 + 0.006, 1).applyMatrix4(hinge)), "#222224");
+        s0 = d1;
+      }
+      piece(s0, a1);
+    };
+    /** sàn phòng tắm lát đá khổ lớn 60 × 120, ron mảnh */
+    const tiles = (w: Wing, ua: number, ub: number, va: number, vb: number, y: number) => {
+      B.limestone.add(worldUV(wb(w, ua, y, va, ub, y + 0.012, vb, 0.5)), "#ddd9d2", { ray: false });
+      for (let u = ua + 0.6; u < ub - 0.05; u += 0.6) B.dark.add(wb(w, u - 0.002, y + 0.012, va, u + 0.002, y + 0.0135, vb, 1), "#8c8780", { ray: false });
+      for (let v = va + 1.2; v < vb - 0.05; v += 1.2) B.dark.add(wb(w, ua, y + 0.012, v - 0.002, ub, y + 0.0135, v + 0.002, 1), "#8c8780", { ray: false });
+    };
+    /** ốp đá sáng một mảng tường (mặt tường tại v = vb, nhìn về phía mặt kính) */
+    const cladBack = (w: Wing, ua: number, ub: number, y: number, h: number) =>
+      B.gloss.add(wb(w, ua, y, w.D - 0.265, ub, y + h, w.D - 0.25, 1), "#e4e0d9", { ray: false });
+    /** lavabo treo tường: tủ gỗ sồi lơ lửng, mặt đá, chậu sứ, vòi âm tường, gương có đèn hắt viền.
+     *  dựng quanh gốc: lưng sát tường tại z = 0, nhìn +z; M đặt vào phòng */
+    const vanity = (w: Wing, M: THREE.Matrix4, wdt: number, sinks: number) => {
+      const P0 = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(M));
+      B.oak.add(worldUV(P0(box(-wdt / 2, 0.34, 0, wdt / 2, 0.82, 0.5, 1))), "#e2d6c4", { ray: false });
+      B.dark.add(P0(box(-wdt / 2 + 0.02, 0.3, 0.02, wdt / 2 - 0.02, 0.34, 0.46, 1)), "#141210", { ray: false });
+      B.limestone.add(worldUV(P0(box(-wdt / 2 - 0.01, 0.82, 0, wdt / 2 + 0.01, 0.85, 0.52, 1))), "#f0ede7", { ray: false });
+      for (let i = 0; i < sinks; i++) {
+        const x = sinks === 1 ? 0 : (i - 0.5) * wdt * 0.5;
+        B.gloss.add(P0(rbox(0.46, 0.13, 0.36, 0.05, 3).translate(x, 0.915, 0.26)), "#f6f4ef", { ray: false });
+        B.dark.add(P0(box(x - 0.18, 0.979, 0.12, x + 0.18, 0.981, 0.4, 1)), "#c9c6c0", { ray: false });
+        B.metal.add(P0(new THREE.CylinderGeometry(0.011, 0.011, 0.17, 10).rotateX(Math.PI / 2).translate(x, 1.12, 0.085)), "#d4d4d6");
+      }
+      // gương: đèn LED hắt sau lưng tạo viền sáng
+      glow(P0(box(-wdt / 2 + 0.03, 1.2, 0.004, wdt / 2 - 0.03, 2.12, 0.008, 1)), [2.4, 2.0, 1.5]);
+      B.metal.add(P0(box(-wdt / 2 + 0.06, 1.23, 0.008, wdt / 2 - 0.06, 2.09, 0.022, 1)), "#e1e5e7");
+      const c = new THREE.Vector3(0, 1.7, 0.4).applyMatrix4(M).applyMatrix4(w.M);
+      up(c.x, c.y, c.z, 0.7, WARM, 2.4);
+    };
+    /** bồn cầu treo tường: thân sứ trắng bo tròn, nắp mỏng, nút xả đen trên tường */
+    const toilet = (w: Wing, M: THREE.Matrix4) => {
+      const P0 = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(M));
+      B.gloss.add(P0(rbox(0.37, 0.3, 0.55, 0.13, 4).translate(0, 0.43, 0.275)), "#f6f4ef", { ray: false });
+      B.gloss.add(P0(rbox(0.37, 0.025, 0.5, 0.012, 2).translate(0, 0.592, 0.27)), "#f8f6f2", { ray: false });
+      B.plain.add(P0(box(-0.11, 0.98, 0, 0.11, 1.13, 0.012, 1)), "#232325", { ray: false });
+      B.gloss.add(P0(rbox(0.5, 0.12, 0.012, 0.004).translate(-0.6, 1.0, 0.07)), "#d4d4d6", { ray: false });
+    };
+    /** buồng tắm đứng: khay đá sẫm, ốp đá sau lưng, sen trần, hốc đèn, rãnh thoát dài; kính theo danh sách cạnh */
+    const shower = (w: Wing, ua: number, ub: number, va: number, vb: number, y: number, panes: ["u" | "v", number, number, number][]) => {
+      B.limestone.add(worldUV(wb(w, ua, y, va, ub, y + 0.018, vb, 0.5)), "#b9b4ac", { ray: false });
+      B.metal.add(wb(w, ua + 0.08, y + 0.018, vb - 0.12, ub - 0.08, y + 0.02, vb - 0.08, 1), "#3a3a3c");
+      cladBack(w, ua, ub, y, 2.5);
+      const cu = (ua + ub) / 2, cv = (va + vb) / 2;
+      const p = P(w, cu, 0, cv);
+      B.metal.add(new THREE.CylinderGeometry(0.15, 0.15, 0.012, 28).translate(p.x, y + 2.3, p.z), "#c9c9cb");
+      B.metal.add(new THREE.CylinderGeometry(0.008, 0.008, CEIL - FL - 2.3, 8).translate(p.x, y + 2.3 + (CEIL - FL - 2.3) / 2, p.z), "#c9c9cb");
+      glow(wb(w, cu - 0.3, y + 1.15, vb - 0.27, cu + 0.3, y + 1.16, vb - 0.265, 1), [2.6, 2.0, 1.4]);
+      wup(w, cu, y + 1.3, vb - 0.5, 0.35, WARM, 1.6);
+      for (const [ax, c, s0, e0] of panes) {
+        k.glass.push(ax === "u" ? wb(w, c - 0.005, y + 0.02, s0, c + 0.005, y + 2.05, e0, 20) : wb(w, s0, y + 0.02, c - 0.005, e0, y + 2.05, c + 0.005, 20));
+        B.plain.add(ax === "u" ? wb(w, c - 0.012, y + 2.05, s0, c + 0.012, y + 2.075, e0, 1) : wb(w, s0, y + 2.05, c - 0.012, e0, y + 2.075, c + 0.012, 1), FRAME, { ray: false });
+      }
+    };
+    /** tủ quần áo âm tường: cánh gỗ óc chó kịch trần, khe chia cánh, tay nắm dài; ô giữa kính có đèn, quần áo treo */
+    const wardrobe = (w: Wing, M: THREE.Matrix4, wdt: number) => {
+      const P0 = (g: THREE.BufferGeometry) => toW(w, g.applyMatrix4(M));
+      const H = 2.55, d = 0.6, niche = wdt >= 1.8 ? 0.9 : 0;
+      const side = (x0: number, x1: number) => {
+        B.teakDark.add(worldUV(P0(box(x0, 0, 0, x1, H, d, 1))), "#8d6548", { vary: 0.03 });
+        const nd = Math.max(1, Math.round((x1 - x0) / 0.5));
+        for (let i = 1; i < nd; i++) {
+          const x = x0 + ((x1 - x0) * i) / nd;
+          B.dark.add(P0(box(x - 0.003, 0.02, d, x + 0.003, H - 0.02, d + 0.002, 1)), "#1a130e", { ray: false });
+          B.metal.add(P0(box(x - 0.04 - 0.008, 0.9, d, x - 0.04 + 0.008, 1.6, d + 0.025, 1)), "#2a2a2c");
+        }
+      };
+      if (!niche) side(-wdt / 2, wdt / 2);
+      else {
+        side(-wdt / 2, -niche / 2);
+        side(niche / 2, wdt / 2);
+        B.teakDark.add(worldUV(P0(box(-niche / 2, 0, 0, niche / 2, 0.04, d, 1))), "#8d6548");
+        B.teakDark.add(worldUV(P0(box(-niche / 2, H - 0.04, 0, niche / 2, H, d, 1))), "#8d6548");
+        B.plain.add(P0(box(-niche / 2, 0.04, 0, niche / 2, H - 0.04, 0.02, 1)), "#2c241d", { ray: false });
+        glow(P0(box(-niche / 2 + 0.02, H - 0.06, d - 0.1, niche / 2 - 0.02, H - 0.05, d - 0.06, 1)), [1.8, 1.4, 0.95]);
+        B.metal.add(P0(new THREE.CylinderGeometry(0.008, 0.008, niche - 0.04, 8).rotateZ(Math.PI / 2).translate(0, 2.2, d / 2)), "#c9c9cb");
+        for (let x = -niche / 2 + 0.07; x < niche / 2 - 0.05; x += 0.05 + r() * 0.03) {
+          const col = new THREE.Color().setHSL(r() < 0.5 ? 0.08 + r() * 0.05 : 0.58 + r() * 0.06, 0.1 + r() * 0.25, 0.25 + r() * 0.5);
+          B.fabric.add(worldUV(P0(box(x, 1.25 + r() * 0.3, d / 2 - 0.22, x + 0.018, 2.17, d / 2 + 0.22, 1))), col, { ray: false, dirK: 0.3 });
+        }
+        for (let i = 0; i < 4; i++) B.fabric.add(worldUV(P0(rbox(0.32, 0.07, 0.3, 0.02).translate(-0.2 + (i % 2) * 0.4, 0.55 + Math.floor(i / 2) * 0.08, d / 2))), i % 2 ? "#cbbfae" : "#4c5560", { ray: false, dirK: 0.3 });
+        B.teakDark.add(worldUV(P0(box(-niche / 2, 0.5, 0.02, niche / 2, 0.52, d, 1))), "#8d6548", { ray: false });
+        k.glass.push(P0(box(-niche / 2, 0.04, d - 0.01, niche / 2, H - 0.04, d, 20)));
+        const c = new THREE.Vector3(0, 1.8, d + 0.3).applyMatrix4(M).applyMatrix4(w.M);
+        up(c.x, c.y, c.z, 0.35, WARM, 1.8);
+      }
+      const a = new THREE.Vector3(-wdt / 2, 0, 0).applyMatrix4(M).applyMatrix4(w.M), b = new THREE.Vector3(wdt / 2, H, d).applyMatrix4(M).applyMatrix4(w.M);
+      solid(Math.min(a.x, b.x), a.y, Math.min(a.z, b.z), Math.max(a.x, b.x), b.y, Math.max(a.z, b.z));
+    };
+    /** ma trận đặt đồ trong hệ dãy nhà: gốc tại (u, y, v), quay a (a = 0: nhìn ra mặt kính, π/2: nhìn về u tăng) */
+    const lm = (u: number, y: number, v: number, a = 0) => new THREE.Matrix4().makeRotationY(a).setPosition(u, y, -v);
+
+    holeOf.set(W1, { a: -7.8, b: -4.2, v: W1.D - 1.42 });
     shell(W1);
     shell(W2);
 
@@ -948,14 +1090,44 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       }
       for (const su of [-0.75, 0, 0.75]) { const p = P(w, du + su, 0, dv); pendant(p.x, H0 - 0.09, p.z); }
       wplace(w, "potted_plant_01", XL - 3.9, 0.07, D - 0.9, 0.4);
-      // cầu thang gỗ bay dọc tường sau, tay vịn kính
-      const s0 = XL + 2.2, n = 18, run = 0.27, rise = FL / n;
-      for (let i = 0; i < n; i++) {
-        const u = s0 + i * run;
-        B.teakDark.add(worldUV(wb(w, u, rise * (i + 1) - 0.06, D - 1.35, u + run - 0.01, rise * (i + 1), D - 0.25, 1)), "#7a5539", { vary: 0.05 });
-        if (i % 2 === 0) wup(w, u + 0.13, rise * (i + 1) - 0.08, D - 0.7, 0.12, WARM, 1.0, V(0, -1, 0), 0.2);
+      // cầu thang: bậc gỗ sồi dày 7,5 cm bay khỏi tường, dầm thép đen mép ngoài, đèn âm tường từng bậc,
+      // lan can kính cường lực tay vịn gỗ sồi; tầng trên khoét ô thông tầng có lan can kính bao quanh
+      const s0 = XL + 2.2, n = 18, run = 0.27, rise = FL / n, va = D - 1.35, vb = D - 0.25, slope = rise / run;
+      const hole = holeOf.get(w)!;
+      for (let i = 0; i < n - 1; i++) {
+        const u = s0 + i * run, y = rise * (i + 1);
+        B.oak.add(wb(w, u + 0.004, y - 0.075, va, u + run + 0.03, y, vb - 0.004, 0.5), "#f3ece2", { ray: false });
+        glow(wb(w, u + 0.06, y + 0.07, vb - 0.006, u + 0.22, y + 0.09, vb - 0.002, 1), [3.4, 2.6, 1.7]);
+        if (i % 3 === 1) wup(w, u + 0.14, y + 0.12, vb - 0.25, 0.22, WARM, 1.3, V(0, -0.5, 1), -0.2);
       }
-      k.glass.push(wb(w, s0, 0.3, D - 1.37, s0 + n * run, FL + 0.9, D - 1.35, 20));
+      // khối nghiêng theo dốc cầu thang (cắt xiên theo đường mũi bậc)
+      const slant = (ua: number, ub: number, yb: number, yt: number, v0: number, v1: number) => {
+        const g = new THREE.BoxGeometry(ub - ua, yt - yb, v1 - v0, Math.max(1, Math.ceil((ub - ua) / 0.5)), 1, 1).translate((ua + ub) / 2, (yb + yt) / 2, -(v0 + v1) / 2);
+        const ps = g.getAttribute("position");
+        for (let i = 0; i < ps.count; i++) ps.setY(i, ps.getY(i) + (ps.getX(i) - s0) * slope);
+        g.computeVertexNormals();
+        return toW(w, g);
+      };
+      const ue = hole.b;
+      k.glass.push(slant(s0, ue, rise - 0.26, rise + 0.92, va - 0.05, va - 0.038));
+      B.oak.add(worldUV(slant(s0 - 0.02, ue, rise + 0.92, rise + 0.975, va - 0.075, va - 0.013)), "#e6dccb", { ray: false });
+      B.plain.add(slant(s0, ue, rise - 0.36, rise - 0.07, va - 0.022, va), FRAME, { ray: false });
+      // ô thông tầng: viền sơn trắng quanh mép sàn bị khoét, lan can kính + tay vịn gỗ
+      B.paint.add(wb(w, hole.a, H0 - 0.12, hole.v, hole.b, FL - 0.002, hole.v + 0.01, 1), PAINT, { ray: false });
+      B.paint.add(wb(w, hole.a, H0 - 0.12, hole.v, hole.a + 0.01, FL - 0.002, vb, 1), PAINT, { ray: false });
+      k.glass.push(wb(w, hole.a, FL, hole.v - 0.026, hole.b, FL + 1.0, hole.v - 0.014, 20));
+      k.glass.push(wb(w, hole.a - 0.026, FL, hole.v - 0.02, hole.a - 0.014, FL + 1.0, vb, 20));
+      B.oak.add(worldUV(wb(w, hole.a - 0.05, FL + 1.0, hole.v - 0.05, hole.b, FL + 1.055, hole.v + 0.01, 1)), "#e6dccb", { ray: false });
+      B.oak.add(worldUV(wb(w, hole.a - 0.05, FL + 1.0, hole.v - 0.05, hole.a + 0.01, FL + 1.055, vb, 1)), "#e6dccb", { ray: false });
+      // ba đèn cầu kính mờ thả dài giữa ô thông tầng
+      for (let j = 0; j < 3; j++) {
+        const pu = hole.a + 0.8 + j * 1.05, pv = (va + vb) / 2 + (j - 1) * 0.12, py = FL + 0.55 - j * 0.35;
+        const p = P(w, pu, 0, pv);
+        B.dark.add(new THREE.CylinderGeometry(0.003, 0.003, CEIL - py, 5).translate(p.x, (CEIL + py) / 2, p.z), "#1a1a1a", { ray: false });
+        B.metal.add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 16).translate(p.x, CEIL - 0.01, p.z), "#d0c8b8");
+        glow(new THREE.SphereGeometry(0.11, 20, 14).translate(p.x, py - 0.11, p.z), [3.6, 2.8, 1.8]);
+        up(p.x, py - 0.11, p.z, 1.0, WARM, 4.5);
+      }
       // phòng khách: sofa dài nhìn ra sân trong, hai ghế bành, bàn trà tròn, thảm, đèn sàn, cây lớn
       const lu = (XL + X) / 2 + 2.6, lv = D - 0.85;
       sofa(k, wm(w, lu, 0.07, lv), 3, ["#46668a", "#d9cdb5", "#b5764d"]);
@@ -972,23 +1144,49 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       B.plain.add(wb(w, lu - 1.25, 1.3, D - 0.29, lu + 1.25, 2.7, D - 0.28), "#a35a3f", { ray: false, tint: (q, c) => c.multiplyScalar(0.6 + 0.8 * fbm(q.x * 2.5 + q.z, q.y * 2.5)) });
       wup(w, lu, 2.95, D - 0.6, 0.7, WARM, 2.5, V(0, -1, 0.15), 0.3);
       // góc đọc sách: kệ sách dài, ghế lounge + ghế đôn, bàn nhỏ, đèn sàn
-      const ru = X - 3.0;
+      const ru = X - 4.4;
       shelf(w, ru - 2.2, ru + 2.2, 0.07);
-      wplace(w, "mid_century_lounge_chair", ru - 0.6, 0.07, D - 2.6, Math.PI * 0.85);
-      wplace(w, "Ottoman_01", ru - 0.3, 0.07, D - 3.7, 0.3, 0.65);
-      wplace(w, "side_table_01", ru + 0.6, 0.07, D - 2.3, 0, 0.9);
-      floorLamp(w, ru - 1.5, 0.07, D - 2.0);
+      wplace(w, "mid_century_lounge_chair", ru + 0.6, 0.07, D - 2.7, Math.PI * 0.85);
+      wplace(w, "Ottoman_01", ru + 0.8, 0.07, D - 3.8, 0.3, 0.65);
+      wplace(w, "side_table_01", ru + 1.6, 0.07, D - 2.4, 0, 0.9);
+      floorLamp(w, ru + 2.1, 0.07, D - 1.9);
+      // phòng vệ sinh khách ở góc cuối dãy: cửa gỗ mở hé, lavabo treo, bồn cầu treo, sàn đá
+      const y0 = 0.07, wy = H0 - 0.12;
+      wall(w, "u", X - 1.7, D - 2.75, D - 0.25, y0, wy);
+      wall(w, "v", D - 2.75, X - 1.76, X - 0.2, y0, wy, [[X - 1.5, X - 0.7, 1.0]]);
+      tiles(w, X - 1.64, X - 0.2, D - 2.69, D - 0.25, y0);
+      cladBack(w, X - 1.64, X - 0.2, y0, 2.4);
+      toilet(w, lm(X - 0.9, y0, D - 0.265, 0));
+      vanity(w, lm(X - 1.64, y0, D - 1.25, Math.PI / 2), 0.7, 1);
       wplace(w, "potted_plant_02", X - 0.7, 0.07, 0.7, 0.8);
       wplace(w, "potted_plant_02", XL - CY + 0.7, 0.07, 0.7, 2.2);
     }
     /* ---- dãy sau, tầng trên: phòng ngủ chính + phòng sinh hoạt ---- */
     {
       const w = W1, D = w.D;
-      bed(w, X - 5.2, FL);
-      curtain(w, X - 7.6, X - 6.3, FL, CEIL, 1.45);
+      // dãy phòng master: phòng thay đồ (sát kính) → phòng tắm riêng (phía sau) → phòng ngủ
+      wall(w, "u", 2.4, 1.21, D - 0.25, FL, CEIL, [[3.3, 4.2, -1.25]]);
+      wall(w, "v", 4.4, 2.46, 6.06, FL, CEIL, [[4.95, 5.75, 1.1]]);
+      wall(w, "u", 6.0, 4.46, D - 0.25, FL, CEIL);
+      // phòng tắm master: sàn đá, buồng tắm kính ở góc, lavabo đôi ốp đá, bồn tắm đứng dọc vách, bồn cầu treo
+      tiles(w, 2.46, 5.94, 4.46, D - 0.25, FL);
+      shower(w, 2.46, 3.8, 7.0, D - 0.25, FL, [["v", 7.0, 2.46, 3.15], ["u", 3.8, 7.0, D - 0.25]]);
+      cladBack(w, 3.8, 5.94, FL, 2.5);
+      vanity(w, lm(4.87, FL, D - 0.265, 0), 1.6, 2);
+      toilet(w, lm(5.94, FL, 6.0, -Math.PI / 2));
+      // phòng thay đồ: tủ âm tường hai vách, ghế đôn giữa phòng
+      wardrobe(w, lm(3.67, FL, 4.34, 0), 2.3);
+      wardrobe(w, lm(2.46, FL, 2.25, Math.PI / 2), 1.8);
+      wplace(w, "Ottoman_01", 4.4, FL, 2.4, 0.2, 0.8);
+      rugW(w, 3.3, 1.6, 5.5, 3.4, FL);
+      // phòng ngủ master
+      bed(w, 8.4, FL);
+      wplace(w, "Ottoman_01", 8.0, FL, 5.55, 0, 0.62);
+      wplace(w, "Ottoman_01", 8.8, FL, 5.55, 0, 0.62);
+      curtain(w, 3.4, 4.7, FL, CEIL, 1.45);
       curtain(w, X - 2.2, X - 0.9, FL, CEIL, 1.45);
       wplace(w, "modern_arm_chair_01", X - 1.6, FL, 2.6, -Math.PI * 0.8);
-      const lu = (XL + X) / 2 - 3.5;
+      const lu = -0.9;
       sofa(k, wm(w, lu, FL, D - 0.85), 2.4, ["#d9cdb5", "#2f5f93"]);
       wplace(w, "modern_coffee_table_01", lu, FL, D - 2.2, Math.PI / 2, 0.95);
       rugW(w, lu - 2, D - 3.4, lu + 2, D - 0.5, FL);
@@ -1028,13 +1226,27 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         }
       k.glass.push(wb(w, wu0, 0.07, vb - 0.44, wu1, 2.9, vb - 0.43, 20));
       wup(w, (wu0 + wu1) / 2, 1.5, vb - 1.0, 0.9, WARM, 3.5);
-      // tầng trên: phòng ngủ khách + góc đọc
-      bed(w, -Z1 + 5.0, FL);
+      // tầng trên: phòng ngủ 2 – phòng tắm chung + hành lang sát kính – phòng sinh hoạt – phòng ngủ 3
+      wall(w, "u", -6.0, 1.21, D - 0.25, FL, CEIL, [[1.35, 2.2, 1.15]]);
+      wall(w, "v", 2.45, -5.94, -2.46, FL, CEIL, [[-5.5, -4.7, 1.0]]);
+      wall(w, "u", -2.4, 2.39, D - 0.25, FL, CEIL);
+      wall(w, "u", 4.8, 1.21, D - 0.25, FL, CEIL, [[1.35, 2.2, -1.15]]);
+      wall(w, "u", 12.54, 1.21, D - 0.25, FL, CEIL);
+      // phòng tắm chung: bồn cầu, lavabo đơn, buồng tắm kính
+      tiles(w, -5.94, -2.46, 2.51, D - 0.25, FL);
+      cladBack(w, -5.94, -3.5, FL, 2.5);
+      toilet(w, lm(-5.3, FL, D - 0.265, 0));
+      vanity(w, lm(-4.2, FL, D - 0.265, 0), 1.0, 1);
+      shower(w, -3.5, -2.46, 2.51, D - 0.25, FL, [["u", -3.5, 3.15, D - 0.25]]);
+      // phòng ngủ 2
+      bed(w, -9.1, FL);
       curtain(w, -Z1 + 1.5, -Z1 + 2.8, FL, CEIL, 1.45);
-      wplace(w, "mid_century_lounge_chair", -(Z0 - CY) - 6.0, FL, 2.4, Math.PI * 0.8);
-      wplace(w, "side_table_01", -(Z0 - CY) - 4.9, FL, 2.1, 0, 0.9);
-      floorLamp(w, -(Z0 - CY) - 6.9, FL, 1.9);
-      shelf(w, -(Z0 - CY) - 8.0, -(Z0 - CY) - 4.2, FL, 5);
+      wplace(w, "modern_arm_chair_01", -Z1 + 0.8, FL, 2.0, Math.PI * 0.75);
+      // phòng ngủ 3
+      bed(w, 8.7, FL);
+      curtain(w, 5.4, 6.6, FL, CEIL, 1.45);
+      wplace(w, "mid_century_lounge_chair", 11.6, FL, 2.0, -Math.PI * 0.8);
+      floorLamp(w, 12.05, FL, 1.55);
     }
 
 
@@ -1125,15 +1337,15 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       B.teakDark.add(new THREE.CylinderGeometry(0.006, 0.014, 1.45, 8).rotateZ(Math.PI / 2).rotateY(0.15).translate(-0.1, 0.83, -0.35).applyMatrix4(M), "#c9a476", { ray: false });
     };
     /** bồn tắm đứng trắng bóng đầy nước, vòi sàn, ghế đẩu khăn tắm */
-    const bathtub = (w: Wing, u: number, y: number, v: number) => {
-      const M = wm(w, u, y, v, 0);
+    const bathtub = (w: Wing, u: number, y: number, v: number, a = 0) => {
+      const M = wm(w, u, y, v, a);
       B.gloss.add(rbox(1.7, 0.56, 0.8, 0.22, 4).translate(0, 0.28, 0).applyMatrix4(M), "#f3f1ec", { ray: false });
       B.gloss.add(box(-0.7, 0.562, -0.28, 0.7, 0.566, 0.28, 1).applyMatrix4(M), "#a9c6cf", { ray: false });
       B.metal.add(new THREE.CylinderGeometry(0.016, 0.016, 1.0, 10).translate(0.98, 0.5, 0).applyMatrix4(M), "#d2d2d4");
       B.metal.add(new THREE.CylinderGeometry(0.014, 0.014, 0.22, 10).rotateZ(Math.PI / 2).translate(0.88, 0.98, 0).applyMatrix4(M), "#d2d2d4");
       B.teak.add(worldUV(rbox(0.36, 0.42, 0.36, 0.03).translate(-1.15, 0.21, 0.1).applyMatrix4(M)), "#c09a76", { ray: false });
       B.fabric.add(worldUV(rbox(0.3, 0.12, 0.28, 0.04).translate(-1.15, 0.48, 0.1).applyMatrix4(M)), "#ece6da", { ray: false, dirK: 0.3 });
-      rugW(w, u - 0.9, v - 0.75, u + 0.9, v - 0.45, y);
+      if (!a) rugW(w, u - 0.9, v - 0.75, u + 0.9, v - 0.45, y);
     };
     /** bếp: tủ dưới + mặt đá dọc tường sau, tủ trên có đèn hắt, tủ lạnh âm tủ, đảo bếp + 3 ghế quầy + đèn thả */
     const kitchen = (w: Wing, ua: number, ub: number) => {
@@ -1190,12 +1402,10 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       floorLamp(w, XL - 7.8, FL, 2.8);
       wplace(w, "drawer_cabinet", XL - 3.2, FL, D - 0.55, 0, 0.95);
       wplace(w, "potted_plant_01", XL - 7.6, FL, D - 0.7, 1.1);
-      wplace(w, "drawer_cabinet", XL + 1.9, FL, D - 0.55, 0, 0.9);
-      desk(w, XL + 3.8, FL);
-      artW(w, XL + 3.8, FL + 1.75, 1.0, 0.75, "#4d6b5a");
-      bathtub(w, X - 9.4, FL, 2.4);
-      wplace(w, "potted_plant_02", X - 10.8, FL, 1.6, 1.0);
-      sideboard(w, X - 1.6, FL, null, 0.62);
+      bathtub(w, 2.95, FL, 5.85, Math.PI / 2); // bồn tắm trong phòng tắm master
+      desk(w, -9.4, FL);
+      artW(w, -9.4, FL + 1.75, 1.0, 0.75, "#4d6b5a");
+      wplace(w, "potted_plant_02", 1.6, FL, 1.6, 1.0);
     }
     {
       // dãy trái – tầng trệt: góc cờ vua, bàn làm việc + tranh, quầy bar trước tủ rượu, cây lớn
@@ -1223,9 +1433,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       rugW(w, -1.2, D - 3.0, 2.8, D - 0.5, FL);
       artW(w, 0.8, FL + 1.75, 1.6, 0.9, "#c08a4a");
       floorLamp(w, -0.8, FL, D - 0.6);
-      sideboard(w, -Z1 + 1.3, FL, null, 0.55);
-      desk(w, -3.4, FL);
-      wplace(w, "potted_plant_02", 3.4, FL, D - 0.6, 0.5);
+      desk(w, 3.6, FL);
+      wplace(w, "potted_plant_02", -1.9, FL, D - 0.6, 0.5);
     }
 
     /* ---- hai sân trong giữa gara kính và biệt thự ---- */
