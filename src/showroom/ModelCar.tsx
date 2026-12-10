@@ -533,8 +533,9 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
-      m.castShadow = false;
-      m.receiveShadow = false;
+      // đèn rọi trần đổ bóng xe lên bục và lên chính thân xe (hốc bánh, gầm, cánh gió)
+      m.castShadow = true;
+      m.receiveShadow = true;
     }
   });
   const wrap = new THREE.Group();

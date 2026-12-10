@@ -119,6 +119,22 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     if (!ENV.tex) setEnv(skyEnv(gl).texture);
     return materials(ready.tex);
   }, [ready, gl]);
+  // nội thất mẫu thật: vật liệu gốc (ảnh màu, pháp tuyến, độ nhám/kim loại) + ánh sáng nướng như mọi vật khác
+  const models = useMemo(() => {
+    if (!ready || !mats) return [];
+    return ready.data.models.map(({ geo, mat: src }) => {
+      const cut = src.alphaTest > 0 || src.transparent;
+      const mat = extMat({
+        map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap,
+        roughness: src.roughness, metalness: src.metalness, normalScale: src.normalScale?.x ?? 1,
+        color: "#" + src.color.getHexString(),
+        spec: 0.9, env: 0.6, wetDark: 0.75,
+        ...(cut ? { leaf: true, alphaTest: Math.max(0.4, src.alphaTest), side: THREE.DoubleSide } : {}),
+      });
+      return { geo, mat };
+    });
+  }, [ready, mats]);
+  useEffect(() => () => models.forEach((m) => m.mat.dispose()), [models]);
   const pools = useMemo(() => ready?.data.water.map((w) => ({ ...w, mat: waterMat(w.spec, ready.tex.water) })) ?? [], [ready]);
   useEffect(() => () => pools.forEach((p) => p.mat.dispose()), [pools]);
 
@@ -146,7 +162,10 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     const side = { geo: dropPlane(new THREE.Vector3(room.x1 + 0.1, 0, room.z0), new THREE.Vector3(room.x1 + 0.1, 0, room.z1), new THREE.Vector3(0, 0, -1)), mat: glassDropMat(new THREE.Vector3(1, 0, 0), [1, 1, 0, 0]) };
     // cửa trượt đang hé 1,25 m: chỗ hở không có kính
     const front = { geo: dropPlane(new THREE.Vector3(room.x0, 0, room.z1 + 0.1), new THREE.Vector3(room.x1, 0, room.z1 + 0.1), new THREE.Vector3(1, 0, 0)), mat: glassDropMat(new THREE.Vector3(0, 0, 1), [DOOR_X - 2.6, -1, DOOR_X - 1.39, 3.3]) };
-    return [side, front];
+    // gara toàn kính: thêm giọt mưa trên vách trái và vách sau
+    const left = { geo: dropPlane(new THREE.Vector3(room.x0 - 0.1, 0, room.z1), new THREE.Vector3(room.x0 - 0.1, 0, room.z0), new THREE.Vector3(0, 0, 1)), mat: glassDropMat(new THREE.Vector3(-1, 0, 0), [1, 1, 0, 0]) };
+    const back = { geo: dropPlane(new THREE.Vector3(room.x1, 0, room.z0 - 0.1), new THREE.Vector3(room.x0, 0, room.z0 - 0.1), new THREE.Vector3(-1, 0, 0)), mat: glassDropMat(new THREE.Vector3(0, 0, -1), [1, 1, 0, 0]) };
+    return [side, front, left, back];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useEffect(() => () => drops.forEach((d) => (d.geo.dispose(), d.mat.dispose())), [drops]);
@@ -180,7 +199,7 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
     // lần đầu trời sáng: chụp bóng nắng
     if (!sunDone.current && W.day.value > 0.01 && mats) {
       sunDone.current = true;
-      renderSunShadow(gl, BIN_NAMES.filter((k) => k !== "glow").map((k) => ({ geo: ready.data.geos[k], mat: mats[k] })));
+      renderSunShadow(gl, [...BIN_NAMES.filter((k) => k !== "glow").map((k) => ({ geo: ready.data.geos[k], mat: mats[k] })), ...models]);
     }
     feedWeatherSound({ rain: W.rain.value, wind: W.wind.value, day: W.day.value, cloud: W.cloud.value, wet: W.wet.value, fog: W.fog.value });
     rainMesh.current.visible = W.rain.value > 0.01;
@@ -244,6 +263,9 @@ export function Garden({ room, hold = false }: { room: Room; hold?: boolean }) {
       </mesh>
       {BIN_NAMES.map((k) => (
         <mesh key={k} geometry={data.geos[k]} material={mats[k]} />
+      ))}
+      {models.map((m, i) => (
+        <mesh key={"m" + i} geometry={m.geo} material={m.mat} />
       ))}
       <group ref={wet}>
         {pools.map((p, i) => (

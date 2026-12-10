@@ -23,6 +23,8 @@ const NO_LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(/NUM_(DI
 export type ExtOpts = {
   map?: THREE.Texture | null;
   normalMap?: THREE.Texture | null;
+  roughnessMap?: THREE.Texture | null;
+  metalnessMap?: THREE.Texture | null;
   normalScale?: number;
   roughness?: number;
   metalness?: number;
@@ -45,6 +47,8 @@ export function extMat(o: ExtOpts = {}) {
   const m = new THREE.MeshStandardMaterial({
     map: o.map ?? null,
     normalMap: o.normalMap ?? null,
+    roughnessMap: o.roughnessMap ?? null,
+    metalnessMap: o.metalnessMap ?? null,
     normalScale: new THREE.Vector2(o.normalScale ?? 1, o.normalScale ?? 1),
     roughness: o.roughness ?? 0.8,
     metalness: o.metalness ?? 0,

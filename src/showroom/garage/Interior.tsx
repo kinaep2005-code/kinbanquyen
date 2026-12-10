@@ -4,7 +4,7 @@ import { ContactShadows, MeshReflectorMaterial } from "@react-three/drei";
 import * as THREE from "three";
 import { room as dimState, useDim, useLamp } from "./dim";
 import { CEIL, DOOR_X, PLINTH_H, PLINTH_R, POD_H, POD_R, RED, type Room, type Spot } from "./layout";
-import { artTexture, brushedTexture, glassSheen, groutTexture, tileTexture, treadBump, treadTexture, walnutTexture } from "./textures";
+import { brushedTexture, glassSheen, groutTexture, tileTexture, treadBump, treadTexture } from "./textures";
 
 /** bầu trời đen: vật liệu chỉ nhận đèn thật, không ăn màu các tấm sáng ảo */
 export const blackEnv = (() => {
@@ -49,7 +49,7 @@ export function Floor({ room, onClick }: { room: Room; onClick?: () => void }) {
   }, []);
   return (
     <>
-      <mesh rotation-x={-Math.PI / 2} position={[cx, 0, cz]} onClick={(e) => e.delta < 6 && onClick?.()}>
+      <mesh rotation-x={-Math.PI / 2} position={[cx, 0, cz]} receiveShadow onClick={(e) => e.delta < 6 && onClick?.()}>
         <planeGeometry args={[w, d]} />
         <MeshReflectorMaterial ref={ref as never} map={tile} envMap={blackEnv} blur={[6, 3]} resolution={1024} mixBlur={0.05} mixStrength={26}
           roughness={0.15} metalness={0} depthScale={0} mirror={0} color="#ffffff" />
@@ -141,7 +141,7 @@ function fixturesOf(spots: Spot[]): Fixture[] {
 /** đèn gần xe sáng nhiều, đèn xa chỉ hắt nhẹ (đỡ chiếu vạt qua xe khác trên đường đi) */
 const weightOf = (f: Fixture, aim: THREE.Vector3) => 1 / (1 + (Math.hypot(f.pos.x - aim.x, f.pos.z - aim.z) / 6.5) ** 4);
 
-function TrackLight({ f, aim, all, full, gain }: { f: Fixture; aim: THREE.Vector3; all: Fixture[]; full: boolean; gain: { k: number } }) {
+function TrackLight({ f, aim, all, full, gain, idx, best }: { f: Fixture; aim: THREE.Vector3; all: Fixture[]; full: boolean; gain: { k: number }; idx: number; best: { i: number } }) {
   const yoke = useRef<THREE.Group>(null!);
   const can = useRef<THREE.Group>(null!);
   const light = useRef<THREE.SpotLight>(null!);
@@ -161,7 +161,18 @@ function TrackLight({ f, aim, all, full, gain }: { f: Fixture; aim: THREE.Vector
     let sum = 0;
     for (const o of all) sum += weightOf(o, aim);
     L.intensity = ((SPOT_TOTAL * weightOf(f, aim)) / sum) * (full ? 1 : dimState.k) * gain.k;
+    // chỉ đèn rọi mạnh nhất vào xe đổ bóng (luôn đúng một đèn → không phải dịch lại shader khi đổi xe)
+    L.castShadow = best.i === idx;
   });
+  useEffect(() => {
+    const L = light.current;
+    L.shadow.mapSize.set(2048, 2048);
+    L.shadow.bias = -0.00015;
+    L.shadow.normalBias = 0.025;
+    L.shadow.radius = 5;
+    L.shadow.camera.near = 0.5;
+    L.shadow.camera.far = 30;
+  }, []);
   return (
     <group position={f.pos}>
       {/* đế gắn trần + tay đèn chữ U */}
@@ -193,60 +204,27 @@ export function TrackingSpots({ spots, target, full = false, gain = 1 }: { spots
   const g = useMemo(() => ({ k: gain }), []); // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const aim = useMemo(() => new THREE.Vector3(target.x, 0.55, target.z), []);
+  const best = useMemo(() => ({ i: 0 }), []);
   useFrame((_, dt) => {
     const s = target;
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * 4.5);
     aim.x += (s.x - aim.x) * k;
     aim.z += (s.z - aim.z) * k;
     g.k += (gain - g.k) * k;
+    let bw = -1;
+    fixtures.forEach((f, i) => {
+      const wgt = weightOf(f, aim);
+      if (wgt > bw) (bw = wgt), (best.i = i);
+    });
   });
   return (
     <>
-      {fixtures.map((f, i) => <TrackLight key={i} f={f} aim={aim} all={fixtures} full={full} gain={g} />)}
+      {fixtures.map((f, i) => <TrackLight key={i} f={f} aim={aim} all={fixtures} full={full} gain={g} idx={i} best={best} />)}
     </>
   );
 }
 
 /* ---------- tường gỗ óc chó bên trái, tường đá phía sau ---------- */
-export function SolidWalls({ room }: { room: Room }) {
-  const { cx, cz, w, d } = mid(room);
-  const walnut = useMemo(() => {
-    const t = walnutTexture().clone();
-    t.repeat.set(d / 4, 1);
-    t.needsUpdate = true;
-    return t;
-  }, [d]);
-  const strip = useLamp([3.2, 2.2, 1.2]);
-  const art = useMemo(() => [artTexture(["#e9e4da", "#b9472f", "#d8a25a"]), artTexture(["#e6e2da", "#2d4a6b", "#9fb3c3"])], []);
-  const artLamp = useLamp([2.6, 2.2, 1.7]);
-  return (
-    <>
-      <mesh position={[room.x0, CEIL / 2, cz]} rotation-y={Math.PI / 2}>
-        <planeGeometry args={[d, CEIL]} />
-        <meshStandardMaterial map={walnut} roughness={0.55} metalness={0.05} />
-      </mesh>
-      {[0.03, CEIL - 0.03].map((y) => (
-        <mesh key={y} position={[room.x0 + 0.02, y, cz]} rotation-y={Math.PI / 2} material={strip}><planeGeometry args={[d, 0.05]} /></mesh>
-      ))}
-      {/* hai bức tranh trên vách gỗ, có đèn hắt phía trên */}
-      {art.map((t, i) => {
-        const z = room.z1 - 8.2 - i * 2.6;
-        return (
-          <group key={i} position={[room.x0 + 0.06, 1.95, z]} rotation-y={Math.PI / 2}>
-            <mesh position-z={-0.02}><boxGeometry args={[1.72, 2.25, 0.04]} /><meshStandardMaterial color="#d9cdb6" metalness={0.7} roughness={0.35} /></mesh>
-            <mesh position-z={0.002}><planeGeometry args={[1.6, 2.13]} /><meshStandardMaterial map={t} roughness={0.8} /></mesh>
-            <mesh position={[0, 1.3, 0.12]} material={artLamp}><boxGeometry args={[0.9, 0.02, 0.02]} /></mesh>
-          </group>
-        );
-      })}
-      <mesh position={[cx, CEIL / 2, room.z0]}>
-        <planeGeometry args={[w, CEIL]} />
-        <meshStandardMaterial color="#17181b" roughness={0.4} metalness={0.2} />
-      </mesh>
-    </>
-  );
-}
-
 /* ---------- vách kính kịch trần nhìn ra vườn, khung nhôm đồng sẫm mảnh, cửa kính trượt ---------- */
 const frameMat = new THREE.MeshStandardMaterial({ color: "#1d1b19", metalness: 0.85, roughness: 0.32 });
 const brassMat = new THREE.MeshStandardMaterial({ color: "#b8955c", metalness: 1, roughness: 0.25 });
@@ -364,6 +342,9 @@ export function Glazing({ room }: { room: Room }) {
   return (
     <>
       <GlassRun a={[room.x1, room.z0]} b={[room.x1, room.z1]} />
+      {/* gara toàn kính: cả vách trái và vách sau nhìn ra hai sân trong của biệt thự */}
+      <GlassRun a={[room.x0, room.z1]} b={[room.x0, room.z0]} />
+      <GlassRun a={[room.x0, room.z0]} b={[room.x1, room.z0]} />
       {/* mặt tiền: dãy kính chạy từ phải sang trái, cửa trượt ra sân ở x = DOOR_X */}
       <GlassRun a={[room.x1, room.z1]} b={[room.x0, room.z1]} door={{ at: room.x1 - DOOR_X, width: 5.2, open: 1.25 }} />
     </>
@@ -377,7 +358,7 @@ export function Podium({ shadowKey }: { shadowKey: string }) {
   const ring = useLamp([RED.r * 2.2, RED.g * 2.2, RED.b * 2.2]);
   return (
     <group>
-      <mesh position-y={POD_H / 2}>
+      <mesh position-y={POD_H / 2} receiveShadow>
         <cylinderGeometry args={[POD_R, POD_R + 0.04, POD_H, 160]} />
         <meshStandardMaterial attach="material-0" map={brushedTexture()} color="#c3c7cd" metalness={1} roughness={0.32} />
         <meshStandardMaterial attach="material-1" map={treadTexture()} bumpMap={treadBump()} bumpScale={1.6} metalness={0.9} roughness={0.36} />

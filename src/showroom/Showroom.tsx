@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
-import { Bloom, EffectComposer, ToneMapping } from "@react-three/postprocessing";
+import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar, PAINT_CAP, type CarInfo } from "./ModelCar";
@@ -13,7 +13,7 @@ import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture } from "../library/covers";
 import { applyDim, room as roomLight } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
-import { Ceiling, Floor, Glazing, Plinth, Podium, SolidWalls, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
+import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
 import { Garden } from "./garage/Garden";
 
 export type Entry = LibraryItem | "add";
@@ -610,7 +610,6 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
 
       <Floor room={room} />
       <Ceiling room={room} />
-      <SolidWalls room={room} />
       <Glazing room={room} />
       <Podium shadowKey={shadowKey} />
       <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} gain={litGain} />
@@ -634,6 +633,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
 
       <EffectComposer multisampling={4}>
         {/* ngưỡng trên mức sơn xe được rọi: chỉ đèn (vật phát sáng) mới loè, thân xe trắng không bị quầng sáng */}
+        {/* bóng che khuất theo màn hình: góc tường, chân xe, hốc bánh, khe nội thất tối lại tự nhiên */}
+        <N8AO aoRadius={0.55} distanceFalloff={0.35} intensity={2.4} quality="medium" halfRes color="black" />
         <Bloom mipmapBlur luminanceThreshold={1.4} luminanceSmoothing={0.3} intensity={0.75} radius={0.7} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       </EffectComposer>
@@ -665,6 +666,7 @@ export function Showroom(props: Props) {
       className="showroom-canvas"
       frameloop={active ? "always" : "demand"}
       dpr={[1, 1.5]}
+      shadows={{ type: THREE.PCFShadowMap }}
       gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}
       camera={{ position: [6, 2, 6], fov: 40, near: 0.1, far: 240 }}
     >

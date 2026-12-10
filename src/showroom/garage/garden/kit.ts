@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Bin, Occluders, type Up } from "./core";
+import type { ModelBins, ModelId } from "./models";
 
 /** các nhóm vật liệu của khu vườn (mỗi nhóm gộp thành một lần vẽ) */
 export const BIN_NAMES = [
@@ -17,6 +18,9 @@ export type Kit = {
   occ: Occluders;
   glass: THREE.BufferGeometry[];
   r: () => number;
+  /** mẫu nội thất đã nạp và các nhóm hình theo vật liệu của mẫu */
+  models: Map<ModelId, { parts: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial }[]; size: THREE.Vector3 }>;
+  modelBins: ModelBins;
 };
 
 export function makeBins(): Bins {
