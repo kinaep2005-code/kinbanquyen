@@ -619,8 +619,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       cloud.current = cloudDensity(fs);
       flight.curve.getPointAt(u, pos);
       flight.curve.getPointAt(Math.min(1, u + 0.06), look);
-      look.lerp(flight.front, 0.6 * (1 - THREE.MathUtils.smoothstep(u, 0.6, 0.85)));
-      look.lerp(flight.look, THREE.MathUtils.smoothstep(u, 0.72, 1));
+      look.lerp(flight.front, 0.6 * (1 - THREE.MathUtils.smoothstep(u, 0.45, 0.6)));
+      look.lerp(flight.look, THREE.MathUtils.smoothstep(u, 0.8, 1));
       camera.position.copy(pos);
       camera.lookAt(look);
       copyOrbit(c.cur, focusOf(sel));

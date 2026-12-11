@@ -11,7 +11,7 @@ import { W } from "./garage/garden/weather";
  */
 export const FLIGHT = {
   /** thời gian bay từ trên mây xuống tới trước xe trong gara (giây) */
-  dur: 9,
+  dur: 10,
   /** mây tan trong khoảng này kể từ lúc bắt đầu bay */
   clear: 2.4,
   /** quá thời gian này mà chưa tải xong thì vẫn bay (phần còn lại tải tiếp) */
@@ -28,23 +28,25 @@ export function doorShot(sel: Spot) {
 }
 
 /**
- * Đường bay: từ trên mây ngay phía trên sân trước, hạ thẳng xuống, lọt qua khe cửa kính trượt (chỗ cánh cửa
- * đang mở, mặt tiền gara) rồi lượn tới chỗ đặt camera phía trước xe. Trên cao camera nhìn chếch về gara
- * (thấy cả biệt thự, hồ bơi), xuống thấp thì nhìn theo hướng bay.
+ * Đường bay: từ trên mây phía ngoài góc khu vườn (bên hồ bơi), hạ dần qua tường chắn xuống hồ, lướt sát
+ * mặt nước dọc hồ trước gara (qua bên cạnh sàn gỗ giữa hồ), rẽ vào khe cửa kính trượt (cánh cửa đang mở,
+ * mặt tiền gara) rồi lượn tới chỗ đặt camera phía trước xe. Trên cao camera nhìn chếch về gara (thấy cả
+ * biệt thự, hồ bơi), xuống thấp thì nhìn theo hướng bay. Toạ độ theo gara (vườn cũng dựng theo gara).
  */
 export function flightPath(room: Room, sel: Spot) {
   // khe cửa trượt: cửa đặt giữa ở x = DOOR_X, cánh trong trượt hé chừa khe ~1,2 m lệch về phía x nhỏ
-  const gx = DOOR_X - 1.98, gz = room.z1;
+  const X = room.x1, z1 = room.z1;
+  const gx = DOOR_X - 1.98, gz = z1;
   const { pos, look } = doorShot(sel);
   const curve = new THREE.CatmullRomCurve3(
     [
-      // bay cao thẳng trên sân trước rồi hạ gần như thẳng đứng xuống khoảng sân trống trước gara:
-      // không đi xuyên hàng bạch đàn / bách tùng trên đồi như đường bay thấp từ xa
-      new THREE.Vector3(gx + 10, 62, gz + 38),
-      new THREE.Vector3(gx + 2, 22, gz + 14),
-      new THREE.Vector3(gx + 0.5, 5, gz + 6),
-      new THREE.Vector3(gx, 1.7, gz + 2.6),
-      new THREE.Vector3(gx, 1.45, gz - 1.4),
+      new THREE.Vector3(X + 34, 58, z1 + 36), // trên cao, ngoài góc vườn
+      new THREE.Vector3(X + 15, 22, z1 + 15), // qua trên tường chắn và sân bậc
+      new THREE.Vector3(X + 6, 2.6, z1 + 6.2), // xuống tới góc hồ
+      new THREE.Vector3(8, 2.2, z1 + 7.4), // lướt mặt nước, ngoài mép sàn gỗ giữa hồ
+      new THREE.Vector3(gx + 0.4, 1.9, z1 + 6.6), // vòng qua đầu sàn gỗ
+      new THREE.Vector3(gx, 1.7, gz + 2.6), // trước khe cửa
+      new THREE.Vector3(gx, 1.45, gz - 1.4), // vừa qua cửa
       pos,
     ],
     false,
