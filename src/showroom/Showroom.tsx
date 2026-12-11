@@ -873,7 +873,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <EffectComposer multisampling={4}>
         {/* ngưỡng trên mức sơn xe được rọi: chỉ đèn (vật phát sáng) mới loè, thân xe trắng không bị quầng sáng */}
         {/* bóng che khuất theo màn hình: góc tường, chân xe, hốc bánh, khe nội thất tối lại tự nhiên */}
-        <N8AO enabled={!!tier.ao} aoRadius={0.55} distanceFalloff={0.35} intensity={2.4} quality={tier.ao ?? "performance"} halfRes color="black" />
+        {/* trong mây lúc khởi động thì tắt: bóng che khuất tính theo cảnh phía sau làm lớp mây tối sầm */}
+        <N8AO enabled={!!tier.ao && introClock !== "wait"} aoRadius={0.55} distanceFalloff={0.35} intensity={2.4} quality={tier.ao ?? "performance"} halfRes color="black" />
         <Bloom mipmapBlur luminanceThreshold={1.4} luminanceSmoothing={0.3} intensity={0.75} radius={0.7} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       </EffectComposer>

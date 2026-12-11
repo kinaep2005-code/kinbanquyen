@@ -99,8 +99,9 @@ const cloudMat = new THREE.ShaderMaterial({
       float a = smoothstep(0.62 - dens * 0.55, 0.9 - dens * 0.45, c);
       a = mix(a, 1.0, smoothstep(0.85, 1.0, dens) * 0.82) * smoothstep(0.0, 0.25, dens);
       // màu: ban đêm xám xanh dưới ánh trăng, ban ngày trắng; trên sáng dưới tối
-      vec3 dark = mix(vec3(0.035, 0.045, 0.065), vec3(0.55, 0.6, 0.67), day);
-      vec3 lit = mix(vec3(0.2, 0.23, 0.3), vec3(1.05, 1.07, 1.1), day);
+      // (đêm: sáng hơn trước — qua ACES + AO gần như đen trên máy thật; cùng tông với lớp mây vẽ sẵn lúc khởi động)
+      vec3 dark = mix(vec3(0.2, 0.22, 0.27), vec3(0.55, 0.6, 0.67), day);
+      vec3 lit = mix(vec3(0.62, 0.66, 0.75), vec3(1.05, 1.07, 1.1), day);
       vec3 col = mix(dark, lit, smoothstep(0.3, 0.85, c)) * (0.75 + 0.45 * vUv.y);
       gl_FragColor = vec4(col, a);
     }`,

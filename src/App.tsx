@@ -442,7 +442,7 @@ export default function App() {
         <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active}
           launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} onIntroProgress={onIntroProgress} onWalk={setWalking} />
         {intro && (
-          <div className={`intro-overlay ${introAt !== null || introProg ? "is-started" : ""}`} aria-hidden>
+          <div className={`intro-overlay ${introAt !== null || (introProg && introProg.p >= 1) ? "is-started" : ""}`} aria-hidden>
             {!introProg && introAt === null && (
               <div className="intro-load">
                 <div className="intro-load-label">Đang khởi động…</div>
