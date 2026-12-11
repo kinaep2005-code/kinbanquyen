@@ -18,6 +18,7 @@ import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spo
 import { GARDEN_LAYER, Garden } from "./garage/Garden";
 import { BODY, ceilAt, floorAt, slideMove } from "./garage/garden/collide";
 import { reportFps, usePerf } from "../lib/perf";
+import { isAppHidden } from "../lib/appHidden";
 
 /*
  * Chặn điểm ảnh lỗi / quá sáng ở mọi vật liệu dựng sẵn (xe, gara, nội thất): vệt bóng của đèn rọi trên chrome
@@ -918,13 +919,23 @@ const FIXED_TIER = { auto: 2, high: 2, medium: 1, low: 0 } as const;
  */
 function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps: number; auto: boolean; tier: number; onTier: (t: number) => void }) {
   const advance = useThree((s) => s.advance);
+  const clock = useThree((s) => s.clock);
+  const invalidate = useThree((s) => s.invalidate);
   const tierRef = useRef(tier);
   tierRef.current = tier;
   const onTierRef = useRef(onTier);
   onTierRef.current = onTier;
   const memo = useRef({ peakRaf: 0, banned: [false, false, false], raisedAt: -1e9 });
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      // cửa sổ đang mở nhưng đang dùng app khác: vẫn vẽ lại thưa (1 khung/giây) để khung 3D không bị
+      // WebView bỏ trống thành màn đen; ẩn xuống khay / thu nhỏ thì không vẽ gì
+      invalidate();
+      const id = window.setInterval(() => {
+        if (document.visibilityState === "visible" && !isAppHidden()) invalidate();
+      }, 1000);
+      return () => window.clearInterval(id);
+    }
     const interval = fps > 0 ? 1000 / fps : 0;
     const m = memo.current;
     let id = 0;
@@ -935,6 +946,9 @@ function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps
     let settleUntil = win + 8000; // vừa mở / vừa đổi mức: đợi cảnh dựng xong, shader dịch xong rồi mới đo
     let slow = 0;
     let fast = 0;
+    // R3F (frameloop "never") lấy thẳng mốc thời gian truyền vào làm đồng hồ: phải truyền GIÂY, không phải
+    // mili-giây (trước đây truyền mili-giây → mọi chuyển động nhanh gấp ~1000 lần, đi dạo / bay vọt đi)
+    clock.elapsedTime = performance.now() / 1000;
     const loop = (t: number) => {
       id = requestAnimationFrame(loop);
       rafs++;
@@ -943,7 +957,7 @@ function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps
         next += interval;
         if (next < t) next = t;
       }
-      advance(t);
+      advance(t / 1000);
       frames++;
       if (t - win < 1000) return;
       const sec = (t - win) / 1000;
@@ -972,8 +986,12 @@ function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps
       }
     };
     id = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(id);
-  }, [active, fps, auto, advance]);
+    return () => {
+      cancelAnimationFrame(id);
+      // sang chế độ "demand" (cửa sổ không được dùng): đồng hồ THREE đo bằng mili-giây của performance.now
+      clock.oldTime = performance.now();
+    };
+  }, [active, fps, auto, advance, clock, invalidate]);
   return null;
 }
 
@@ -1026,7 +1044,8 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
       frameloop={active ? "never" : "demand"}
       dpr={[1, tier.dpr]}
       shadows={{ type: THREE.PCFShadowMap }}
-      gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}
+      // preserveDrawingBuffer: giữ khung hình cuối trên màn hình khi ngừng vẽ (bấm ra ngoài app) thay vì màn đen
+      gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: true }}
       camera={{ position: [6, 2, 6], fov: 40, near: 0.1, far: 240 }}
       onCreated={({ gl }) => {
         gl.domElement.addEventListener("webglcontextlost", (e) => {
