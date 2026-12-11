@@ -849,12 +849,26 @@ input[type="checkbox"]:active { transform: scale(.85); }
 .intro-overlay {
   position: absolute; inset: 0; z-index: 6;
   display: grid; place-items: center;
-  background: #000;
   pointer-events: none;
 }
-/* lúc đợi xe tải xong: màn đen; bắt đầu intro thì mở dần ra cảnh gara tối */
-.intro-overlay.is-started { animation: introUnveil .7s var(--ease-soft) both; }
-@keyframes introUnveil { from { background: #000; } to { background: transparent; } }
+/* lúc khung 3D còn đang khởi động: mây vẽ sẵn (cùng tông với mây 3D) thay cho màn đen,
+   khung 3D có mây rồi thì mờ dần đi, nối liền không thấy chỗ chuyển */
+.intro-overlay::before {
+  content: ""; position: absolute; inset: 0;
+  background:
+    radial-gradient(42% 30% at 30% 42%, rgba(150, 158, 172, .55), transparent 70%),
+    radial-gradient(48% 34% at 70% 36%, rgba(140, 148, 162, .5), transparent 70%),
+    radial-gradient(60% 40% at 50% 62%, rgba(112, 120, 134, .45), transparent 75%),
+    radial-gradient(120% 90% at 50% 45%, #7c8494 0%, #5a616e 48%, #2b2f36 100%);
+  background-size: 140% 140%, 150% 150%, 130% 130%, 100% 100%;
+  animation: cloudDrift 14s ease-in-out infinite alternate;
+}
+@keyframes cloudDrift {
+  from { background-position: 0% 40%, 100% 30%, 40% 100%, 50% 50%; }
+  to { background-position: 60% 60%, 30% 60%, 70% 70%, 50% 50%; }
+}
+.intro-overlay.is-started::before { animation: cloudDrift 14s ease-in-out infinite alternate, introUnveil 1.2s var(--ease-soft) .3s forwards; }
+@keyframes introUnveil { to { opacity: 0; } }
 /* đang bay trên mây chờ tải: dòng chữ nhỏ + vạch tiến độ mảnh ở giữa phía dưới */
 .intro-load {
   position: absolute; left: 50%; bottom: 64px; width: min(320px, 60vw);

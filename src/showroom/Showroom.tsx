@@ -16,7 +16,7 @@ import { applyDim, room as roomLight, spotIntro } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
 import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
 import { GARDEN_LAYER, Garden } from "./garage/Garden";
-import { slideMove } from "./garage/garden/collide";
+import { BODY, ceilAt, floorAt, slideMove } from "./garage/garden/collide";
 import { reportFps, usePerf } from "../lib/perf";
 
 /*
@@ -113,12 +113,13 @@ const copyOrbit = (to: Orbit, from: Orbit) => {
 /** Bộ điều khiển camera dùng chung giữa cảnh và các thao tác chuột / phím. */
 /** walk: đang đi dạo bằng WASD — camera ở tầm mắt, kéo chuột là quay đầu nhìn quanh (góc nhìn thứ nhất) */
 /** h: độ cao tầm mắt lúc đi dạo (giữ Space bay lên, giữ Shift hạ xuống) */
-type Cam = { cur: Orbit; goal: Orbit; free: boolean; speed: number; walk: boolean; h: number };
+type Cam = { cur: Orbit; goal: Orbit; free: boolean; speed: number; walk: boolean; h: number; fly: boolean };
 const EYE = 1.6;
 const WALK_DIST = 0.12;
 const WALK_EL_MIN = -0.95;
 /** phạm vi đi dạo: trong khuôn viên biệt thự (gara, hai sân trong, các dãy nhà, sân trước, mép hồ) */
-const walkBounds = (r: Room) => ({ x0: r.x0 - 7.4, x1: r.x1 + 2.9, z0: r.z0 - 11.4, z1: r.z1 + 18.4 });
+// cả khuôn viên: biệt thự phía sau / bên trái, hồ bơi và các tầng sân bên phải tới tường chắn, sân trước
+const walkBounds = (r: Room) => ({ x0: r.x0 - 7.7, x1: r.x1 + 19.1, z0: r.z0 - 11.7, z1: r.z1 + 18.6 });
 /** độ cao bay tối đa khi giữ Space */
 const FLY_MAX = 45;
 
@@ -328,7 +329,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   if (!cam.current) {
     const start = sel ? focusOf(sel) : overviewOf(room);
     const cur = { ...start, target: start.target.clone() };
-    cam.current = { cur, goal: { ...start, target: start.target.clone() }, free: false, speed: 2.4, walk: false, h: EYE };
+    cam.current = { cur, goal: { ...start, target: start.target.clone() }, free: false, speed: 2.4, walk: false, h: EYE, fly: false };
   }
   const focus = (s: Spot | undefined) => {
     if (!s) return;
@@ -711,19 +712,35 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     const going = K.has("w") || K.has("a") || K.has("s") || K.has("d") || K.has(" ");
     if (going && !c.walk) {
       c.walk = true;
-      c.h = EYE;
+      c.h = EYE + floorAt(c.goal.target.x, c.goal.target.z, 0);
+      c.fly = false;
       c.free = true;
       c.speed = 3;
       c.goal.dist = WALK_DIST;
       c.goal.el = THREE.MathUtils.clamp(c.goal.el * 0.4, WALK_EL_MIN, 0.25);
       c.goal.target.y = EYE;
     }
+    let ground = 0;
     if (c.walk) {
-      // bay lên / hạ xuống; càng cao bay càng nhanh
-      const rise = dt * (2.6 + (c.h - EYE) * 0.35);
-      if (K.has(" ")) c.h = Math.min(FLY_MAX, c.h + rise);
-      if (K.has("shift")) c.h = Math.max(EYE, c.h - rise);
-    }
+      // giữ Space bay lên từ từ, giữ Shift hạ xuống; nhả ra thì lơ lửng. Không bay xuyên sàn / mái.
+      const t = c.goal.target, ddt = Math.min(dt, 0.1);
+      let feet = c.h - EYE;
+      ground = floorAt(t.x, t.z, feet);
+      const rise = ddt * Math.min(2.2, 0.75 + feet * 0.06);
+      if (K.has(" ")) {
+        c.fly = true;
+        feet = Math.min(FLY_MAX - EYE, feet + rise, ceilAt(t.x, t.z, feet + BODY + 0.02) - BODY);
+      }
+      if (K.has("shift")) feet -= rise;
+      if (c.fly) {
+        // chạm sàn / bậc / mặt đất thì thôi bay, đi bộ tiếp
+        if (feet <= ground + 0.01) { feet = ground; c.fly = false; }
+      } else {
+        // đi bộ: bám theo mặt sàn (lên bậc êm, bước xuống thì rơi nhẹ)
+        feet = feet < ground ? THREE.MathUtils.damp(feet, ground, 14, ddt) : Math.max(ground, feet - ddt * 4.5);
+      }
+      c.h = Math.max(feet, ground) + EYE;
+    } else c.fly = false;
     if (K.size) {
       const fwd = tmp.set(-Math.sin(c.cur.az), 0, -Math.cos(c.cur.az));
       const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
@@ -733,9 +750,11 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       if (K.has("d")) mv.add(right);
       if (K.has("a")) mv.sub(right);
       if (mv.lengthSq()) {
-        mv.normalize().multiplyScalar(Math.min(dt, 0.1) * (c.walk ? 2.8 * (1 + (c.h - EYE) / 6) : 3.6));
-        // đi dạo: không đi xuyên tường / đồ đạc (trượt dọc theo); kính vẫn đi xuyên được
-        if (c.walk) slideMove(c.goal.target, mv, c.h);
+        // đi bộ ~1,4 m/s như người đi dạo; bay càng cao lướt ngang càng nhanh một chút
+        const air = c.fly ? Math.max(0, c.h - EYE - ground) : 0;
+        mv.normalize().multiplyScalar(Math.min(dt, 0.1) * (c.walk ? 1.4 * Math.min(3, 1 + air / 10) : 3.6));
+        // đi dạo: không đi xuyên tường, kính, đồ đạc, không lội xuống hồ (trượt dọc theo vật cản)
+        if (c.walk) slideMove(c.goal.target, mv, c.h - EYE);
         c.goal.target.add(mv);
         c.cur.target.add(mv);
         c.free = true;

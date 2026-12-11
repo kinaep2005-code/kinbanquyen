@@ -443,6 +443,12 @@ export default function App() {
           launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} onIntroProgress={onIntroProgress} onWalk={setWalking} />
         {intro && (
           <div className={`intro-overlay ${introAt !== null || introProg ? "is-started" : ""}`} aria-hidden>
+            {!introProg && introAt === null && (
+              <div className="intro-load">
+                <div className="intro-load-label">Đang khởi động…</div>
+                <div className="intro-load-bar"><i style={{ transform: "scaleX(0.04)" }} /></div>
+              </div>
+            )}
             {introProg && introProg.p < 1 && (
               <div className="intro-load">
                 <div className="intro-load-label">{introProg.label}…</div>

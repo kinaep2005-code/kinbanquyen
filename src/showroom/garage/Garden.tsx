@@ -215,7 +215,7 @@ export function Garden({ room, intro = false, reflect = true, onReady }: { room:
   const sunDone = useRef(false);
   useEffect(() => {
     if (ready) setShelters(ready.data.shelters);
-    if (ready) walkSolids.boxes = ready.data.solids;
+    if (ready) { walkSolids.boxes = ready.data.solids; walkSolids.walls = ready.data.walls; }
   }, [ready]);
   useEffect(() => {
     thunderListeners.add(thunder);

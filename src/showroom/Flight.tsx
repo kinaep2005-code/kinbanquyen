@@ -14,8 +14,8 @@ export const FLIGHT = {
   dur: 10,
   /** mây tan trong khoảng này kể từ lúc bắt đầu bay */
   clear: 2.4,
-  /** quá thời gian này mà chưa tải xong thì vẫn bay (phần còn lại tải tiếp) */
-  maxWait: 45,
+  /** chờ trong mây tới khi biệt thự + xe xong hết; chỉ khi quá lâu thế này (máy quá yếu / lỗi) mới bay luôn */
+  maxWait: 150,
 };
 
 /** cảnh camera khi màn đèn rọi bắt đầu: thấp phía trước xe, nhìn vào xe */

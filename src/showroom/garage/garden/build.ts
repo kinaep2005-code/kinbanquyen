@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { DOOR_X, type Room } from "../layout";
+import { CEIL as GCEIL, DOOR_X, type Room } from "../layout";
 import { Baker, HOME, Occluders, POOL, FIRE, WARM, V, at, box, fbm, rbox, rng, shiftUV, slabGeo, slicer, worldUV, type Up } from "./core";
 import { BIN_NAMES, makeBins, type BinName, type Kit } from "./kit";
 import { agave, boulder, boxBall, cypress, eucalyptus, fanPalm, grassClump, olive, shrub } from "./plants";
@@ -33,12 +33,33 @@ export type GardenData = {
   shelters: [number, number, number, number][];
   /** khối đặc để va chạm khi đi dạo: [x0, y0, z0, x1, y1, z1] liên tiếp */
   solids: Float32Array;
+  /** chỉ chặn ngang, không đứng lên được (mặt nước hồ bơi) */
+  walls: Float32Array;
   /** nội thất mẫu thật: hình đã nướng + vật liệu gốc của mẫu (ảnh màu, pháp tuyến, độ nhám) */
   models: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial }[];
 };
 
 const LIME = "#d3cdc0";
 const CONC = "#d0cbc2";
+
+/** bỏ phần hộp nằm trong vùng khoét (chia theo mặt phẳng ngang, giữ nguyên chiều cao) */
+function carveBox(b: THREE.Box3, carve: [number, number, number, number, number, number][]): number[] {
+  let parts: number[][] = [[b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]];
+  for (const [cx0, cz0, cx1, cz1, cy0, cy1] of carve) {
+    const next: number[][] = [];
+    for (const p of parts) {
+      const [x0, y0, z0, x1, y1, z1] = p;
+      const ix0 = Math.max(x0, cx0), ix1 = Math.min(x1, cx1), iz0 = Math.max(z0, cz0), iz1 = Math.min(z1, cz1);
+      if (ix0 >= ix1 || iz0 >= iz1 || y0 < cy0 || y1 > cy1) { next.push(p); continue; }
+      if (x0 < ix0) next.push([x0, y0, z0, ix0, y1, z1]);
+      if (ix1 < x1) next.push([ix1, y0, z0, x1, y1, z1]);
+      if (z0 < iz0) next.push([ix0, y0, z0, ix1, y1, iz0]);
+      if (iz1 < z1) next.push([ix0, y0, iz1, ix1, y1, z1]);
+    }
+    parts = next;
+  }
+  return parts.flat();
+}
 
 export async function buildGarden(room: Room): Promise<GardenData> {
   const yieldFn = slicer(12);
@@ -69,6 +90,12 @@ export async function buildGarden(room: Room): Promise<GardenData> {
   const glow = (g: THREE.BufferGeometry, rgb: [number, number, number]) => B.glow.add(g, new THREE.Color(...rgb), { flat: true });
   const LED: [number, number, number] = [3.2, 2.3, 1.4];
   const solid = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => occ.add(x0, y0, z0, x1, y1, z1);
+  // va chạm khi đi dạo, không tính vào bóng đổ: kính, bậc cầu thang trong nhà, mặt hồ
+  const walkB: number[] = [], wetB: number[] = [];
+  const wblock = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => walkB.push(x0, y0, z0, x1, y1, z1);
+  const wet = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number) => wetB.push(x0, y0, z0, x1, y1, z1);
+  /** vùng khoét khỏi khối đặc khi đi dạo (ô cầu thang xuyên sàn tầng trên): [x0, z0, x1, z1, y0, y1] */
+  const carve: [number, number, number, number, number, number][] = [];
 
   /* ================= ánh sáng ================= */
   for (let z = Z0 + 1; z < Z1; z += 2.5) up(X + 0.3, 1.6, z, 1.25, WARM, 9, V(1, -0.35, 0), -0.1); // ánh đèn gara hắt ra qua kính
@@ -280,6 +307,35 @@ export async function buildGarden(room: Room): Promise<GardenData> {
   const wing = (x: number, z: number) => x > WX0 - 0.1 && x < WX1 + 0.1 && z > WZ0 - 0.1;
   const DX0 = DOOR_X - 0.6, DX1 = DOOR_X + 5.6, DZ0 = Z1 + 1.6, DZ1 = Z1 + 6.4;
   const deck = (x: number, z: number) => x > DX0 && x < DX1 && z > DZ0 && z < DZ1;
+  {
+    // vách kính gara 4 mặt + mái; mặt trước chừa khe cửa trượt đang mở (x = DOOR_X − 2.6 … − 1.37)
+    const t = 0.1, H = GCEIL;
+    wblock(XL - t, 0, Z0 - t, X + t, H, Z0 + t);
+    wblock(XL - t, 0, Z0 - t, XL + t, H, Z1 + t);
+    wblock(X - t, 0, Z0 - t, X + t, H, Z1 + t);
+    wblock(XL - t, 0, Z1 - t, DOOR_X - 2.6, H, Z1 + t);
+    wblock(DOOR_X - 1.37, 0, Z1 - t, X + t, H, Z1 + t);
+    wblock(XL - t, H, Z0 - t, X + t, H + 0.6, Z1 + t);
+    // mặt nước (chỉ chặn ngang): hồ chính chữ L trừ sàn gỗ giữa hồ và lối đá bước qua hồ, hồ tầng 1, bể sục, hồ tầng 2
+    const holes: [number, number, number, number][] = [[DX0, DZ0, DX1, DZ1], [PX0 - 0.4, Zm - 9.1, PX1 + 0.4, Zm - 8.1]];
+    const wetMinus = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, hs = holes) => {
+      for (let i = 0; i < hs.length; i++) {
+        const [hx0, hz0, hx1, hz1] = hs[i];
+        const ix0 = Math.max(x0, hx0), ix1 = Math.min(x1, hx1), iz0 = Math.max(z0, hz0), iz1 = Math.min(z1, hz1);
+        if (ix0 >= ix1 || iz0 >= iz1) continue;
+        const rest = hs.slice(i + 1);
+        if (x0 < ix0) wetMinus(x0, z0, ix0, z1, y0, y1, rest);
+        if (ix1 < x1) wetMinus(ix1, z0, x1, z1, y0, y1, rest);
+        if (z0 < iz0) wetMinus(ix0, z0, ix1, iz0, y0, y1, rest);
+        if (iz1 < z1) wetMinus(ix0, iz1, ix1, z1, y0, y1, rest);
+        return;
+      }
+      wet(x0, z0, x1, z1, y0, y1);
+    };
+    wetMinus(PX0, Z0 - 8, PX1, FZ1, -2, 1.0);
+    wetMinus(FX0, FZ0, PX0, FZ1, -2, 1.0);
+    for (const q of [U, S, SS]) wet(q.x0 + 0.3, q.z0, q.x1, q.z1, q.y - 1, q.y + 1.0);
+  }
   pave(X, PX0 - 0.35, ZA, Z1);
   pave(XL - 8, PX0 - 0.35, Z1, FZ0 - 0.35, 0, { skip: deck });
   pave(PX0 - 0.35, PX1, ZA, Z0 - 8.35);
@@ -664,6 +720,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     }
     B.plain.add(box(WX0 + 0.25, 3.07, WZ0 - 0.03, WX1 - 1.6, 3.12, WZ0 + 0.03), "#1a1a1c", { ray: false });
     k.glass.push(box(WX0 + 0.25, 0, WZ0 - 0.01, WX1 - 1.6, 3.2, WZ0 + 0.01, 20));
+    wblock(WX0 + 0.25, 0, WZ0 - 0.06, WX1 - 1.6, 3.2, WZ0 + 0.06);
     k.glass.push(box(WX0 + 0.25, 3.7, WZ0 + 1.19, WX1 - 1.6, 6.5, WZ0 + 1.21, 20));
     k.glass.push(box(WX0, 3.74, WZ0 - 1.8, WX1 - 1.6, 4.75, WZ0 - 1.78, 20));
     /* ---- nội thất: bếp đảo, bàn ăn, lò sưởi + kệ sách, phòng ngủ tầng trên ---- */
@@ -830,6 +887,11 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       const a = P(w, u0, y0, v0), b = P(w, u1, y1, v1);
       solid(Math.min(a.x, b.x), y0, Math.min(a.z, b.z), Math.max(a.x, b.x), y1, Math.max(a.z, b.z));
     };
+    /** như ws nhưng chỉ để va chạm khi đi dạo (kính, bậc thang), không đổ bóng */
+    const wsW = (w: Wing, u0: number, y0: number, v0: number, u1: number, y1: number, v1: number) => {
+      const a = P(w, u0, y0, v0), b = P(w, u1, y1, v1);
+      wblock(Math.min(a.x, b.x), y0, Math.min(a.z, b.z), Math.max(a.x, b.x), y1, Math.max(a.z, b.z));
+    };
     /** hình học dựng quanh gốc (mặt trước nhìn +z) → đặt vào dãy nhà tại (u, y, v), quay thêm a */
     const wm = (w: Wing, u: number, y: number, v: number, a = 0) => {
       const p = P(w, u, y, v);
@@ -901,8 +963,22 @@ export async function buildGarden(room: Room): Promise<GardenData> {
         B.plain.add(wb(w, u - 0.022, H1, 1.17, u + 0.022, CEIL, 1.23), FRAME, { ray: false });
       }
       B.plain.add(wb(w, g0, H0 - 0.13, -0.03, g1, H0 - 0.08, 0.03), FRAME, { ray: false });
-      k.glass.push(wb(w, g0, 0, -0.01, g1, H0, 0.01, 20));
+      // cửa kính trượt đang mở ở giữa mặt kính tầng trệt (lối vào nhà từ sân trong)
+      const da = g0 + Math.floor((g1 - g0) / 2.4) * 1.2, db = da + 1.2;
+      k.glass.push(wb(w, g0, 0, -0.01, da, H0, 0.01, 20));
+      if (db < g1 - 0.05) k.glass.push(wb(w, db, 0, -0.01, g1, H0, 0.01, 20));
+      // cánh trượt nằm chồng ra ngoài ô kính bên cạnh: khung nhôm đen, tay nắm thanh dài
+      k.glass.push(wb(w, db + 0.03, 0.04, -0.075, db + 1.2, H0 - 0.17, -0.065, 20));
+      B.plain.add(wb(w, db, 0.02, -0.085, db + 1.23, 0.07, -0.055, 2), FRAME, { ray: false });
+      B.plain.add(wb(w, db, H0 - 0.2, -0.085, db + 1.23, H0 - 0.15, -0.055, 2), FRAME, { ray: false });
+      for (const uu of [db, db + 1.2]) B.plain.add(wb(w, uu, 0.02, -0.085, uu + 0.03, H0 - 0.15, -0.055, 1), FRAME, { ray: false });
+      B.metal.add(wb(w, db + 0.09, 0.55, -0.1, db + 0.115, 1.75, -0.085, 2), "#2a2a2c");
+      B.plain.add(wb(w, da - 0.05, 0, -0.06, db + 1.25, 0.012, 0.06, 2), FRAME, { ray: false });
+      wsW(w, g0, 0, -0.06, da + 0.02, H0, 0.06);
+      if (db < g1 - 0.05) wsW(w, db, 0, -0.09, g1, H0, 0.06);
       k.glass.push(wb(w, g0, H1, 1.19, g1, CEIL, 1.21, 20));
+      wsW(w, g0, H1, 1.15, g1, CEIL, 1.25);
+      wsW(w, g0, FL, -0.02, g1, FL + 1.0, 0.08);
       // tường đặc tầng trên chỗ không có kính (góc nối hai dãy)
       if (g0 > u0 + 0.1) B.paint.add(wb(w, u0, H1, 1.2, g0, CEIL, 1.45, 1), IN, { ray: false });
       // đèn âm trần hai tầng + ánh sáng dội trong phòng
@@ -1142,6 +1218,13 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       // lan can kính cường lực tay vịn gỗ sồi; tầng trên khoét ô thông tầng có lan can kính bao quanh
       const s0 = XL + 2.2, n = 18, run = 0.27, rise = FL / n, va = D - 1.35, vb = D - 0.25, slope = rise / run;
       const hole = holeOf.get(w)!;
+      for (let i = 0; i < n - 1; i++) wsW(w, s0 + i * run, 0, va, s0 + (i + 1) * run + 0.03, rise * (i + 1), vb);
+      {
+        // đi lên được: khoét sàn tầng trên phía trên các bậc; lan can kính quanh ô thông tầng chặn lại
+        const a = P(w, s0 - 0.05, 0, va - 0.02), b = P(w, s0 + (n - 1) * run + 0.03, 0, vb + 0.02);
+        carve.push([Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), H0 - 0.3, H1 + 0.05]);
+        wsW(w, s0 + 0.1, 0, va - 0.07, hole.b, FL + 1.0, va - 0.03);
+      }
       for (let i = 0; i < n - 1; i++) {
         const u = s0 + i * run, y = rise * (i + 1);
         B.oak.add(wb(w, u + 0.004, y - 0.075, va, u + run + 0.03, y, vb - 0.004, 0.5), "#f3ece2", { ray: false });
@@ -1165,6 +1248,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
       B.paint.add(wb(w, hole.a, H0 - 0.12, hole.v, hole.a + 0.01, FL - 0.002, vb, 1), PAINT, { ray: false });
       k.glass.push(wb(w, hole.a, FL, hole.v - 0.026, hole.b, FL + 1.0, hole.v - 0.014, 20));
       k.glass.push(wb(w, hole.a - 0.026, FL, hole.v - 0.02, hole.a - 0.014, FL + 1.0, vb, 20));
+      wsW(w, hole.a, FL - 0.5, hole.v - 0.06, hole.b, FL + 1.0, hole.v + 0.02);
+      wsW(w, hole.a - 0.06, FL - 0.5, hole.v - 0.02, hole.a + 0.02, FL + 1.0, vb);
       B.oak.add(worldUV(wb(w, hole.a - 0.05, FL + 1.0, hole.v - 0.05, hole.b, FL + 1.055, hole.v + 0.01, 1)), "#e6dccb", { ray: false });
       B.oak.add(worldUV(wb(w, hole.a - 0.05, FL + 1.0, hole.v - 0.05, hole.a + 0.01, FL + 1.055, vb, 1)), "#e6dccb", { ray: false });
       // ba đèn cầu kính mờ thả dài giữa ô thông tầng
@@ -1876,7 +1961,8 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     center: HOME.clone(),
     // mái che: gara, cánh nhà (kể cả sàn tầng trên đua ra), mái hiên trước cửa trượt
     shelters: [[XL - 0.3, Z0 - 0.3, X + 0.3, Z1 + 0.3], [WX0 - 0.1, WZ0 - 1.85, WX1 + 0.1, WZ1 + 0.3], ...villaShelters],
-    solids: Float32Array.from(k.occ.boxes.flatMap((b) => [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z])),
+    solids: Float32Array.from([...k.occ.boxes.flatMap((b) => carveBox(b, carve)), ...walkB]),
+    walls: Float32Array.from(wetB),
     models,
   };
 }

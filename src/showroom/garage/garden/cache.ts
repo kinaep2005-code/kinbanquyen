@@ -40,6 +40,7 @@ type Meta = {
   center: number[];
   shelters: [number, number, number, number][];
   solids?: Float32Array;
+  walls?: Float32Array;
   models: { geo: GeoRef; mat: string }[];
 };
 
@@ -222,6 +223,7 @@ export async function loadGardenCache(key: string): Promise<GardenData | null> {
       center: v3(meta.center),
       shelters: meta.shelters,
       solids: meta.solids ?? new Float32Array(0),
+      walls: meta.walls ?? new Float32Array(0),
       models,
     };
   } catch (e) {
@@ -260,6 +262,7 @@ export async function saveGardenCache(key: string, d: GardenData) {
       center: d.center.toArray(),
       shelters: d.shelters,
       solids: d.solids,
+      walls: d.walls,
       models,
     };
     meta.count = list.length;
