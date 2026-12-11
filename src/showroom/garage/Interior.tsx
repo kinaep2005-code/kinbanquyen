@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, MeshReflectorMaterial } from "@react-three/drei";
 import * as THREE from "three";
-import { room as dimState, useDim, useLamp } from "./dim";
+import { room as dimState, spotIntro, useDim, useLamp } from "./dim";
 import { CEIL, DOOR_X, PLINTH_H, PLINTH_R, POD_H, POD_R, RED, type Room, type Spot } from "./layout";
 import { brushedTexture, glassSheen, groutTexture, tileTexture, treadBump, treadTexture } from "./textures";
 
@@ -182,7 +182,7 @@ function TrackLight({ f, aim, all, full, gain, idx, best }: { f: Fixture; aim: T
     L.angle = THREE.MathUtils.clamp(Math.atan(3.4 / d.length()), 0.12, 0.62);
     let sum = 0;
     for (const o of all) sum += weightOf(o, aim);
-    L.intensity = ((SPOT_TOTAL * weightOf(f, aim)) / sum) * (full ? 1 : dimState.k) * gain.k;
+    L.intensity = ((SPOT_TOTAL * weightOf(f, aim)) / sum) * (full ? 1 : spotIntro.k >= 0 ? spotIntro.k : dimState.k) * gain.k;
     // chỉ đèn rọi mạnh nhất vào xe đổ bóng (luôn đúng một đèn → không phải dịch lại shader khi đổi xe)
     L.castShadow = best.i === idx;
   });

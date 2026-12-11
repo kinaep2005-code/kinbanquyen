@@ -156,7 +156,7 @@ export default function App() {
   // màn khởi động khi bấm CHƠI: đèn xe bật, camera sà vào đầu xe, viền phim đen
   const [launch, setLaunch] = useState<{ id: string; name: string; at: number; ms: number } | null>(null);
 
-  // Intro khi mở app (cửa cuốn gara + đèn pha). Bấm chuột / phím bất kỳ để bỏ qua.
+  // Intro khi mở app (bay từ mây vào gara tối, đèn rọi lên xe). Bấm chuột / phím bất kỳ để bỏ qua.
   const [intro, setIntro] = useState(() => load<boolean>("cockpit.intro", true));
   const [introAt, setIntroAt] = useState<number | null>(null);
   // tiến độ tải trong lúc bay trên mây (null = chưa bắt đầu)

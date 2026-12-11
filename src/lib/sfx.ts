@@ -322,40 +322,6 @@ export const sfx = {
    * hạ về ~1.100 vòng → rồ ga một phát (turbo hú) → nhả ga: van xả turbo "pssh" + nổ pô lách tách →
    * nổ không tải êm. Dài ~3,3 giây. Trả về thời gian (ms) để người gọi biết khi nào xong.
    */
-  /** Intro: cửa cuốn gara kéo lên (mô-tơ ù + nan cửa lạch cạch + cú dừng ở cuối), dài `sec` giây. */
-  door(sec: number) {
-    const c = ac();
-    if (!c) return;
-    const t0 = c.currentTime + 0.02;
-    // mô-tơ cửa cuốn
-    const m = c.createOscillator();
-    m.type = "sawtooth";
-    m.frequency.setValueAtTime(48, t0);
-    m.frequency.linearRampToValueAtTime(62, t0 + sec);
-    const lp = c.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.value = 320;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.15);
-    g.gain.setValueAtTime(0.09, t0 + sec - 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + sec + 0.15);
-    m.connect(lp).connect(g).connect(master);
-    m.start(t0);
-    m.stop(t0 + sec + 0.2);
-    // nan cửa va nhau
-    const n = Math.floor(sec / 0.05);
-    for (let i = 0; i < n; i++) {
-      const t = t0 + i * 0.05 + Math.random() * 0.018;
-      const f = 1800 + Math.random() * 2200;
-      noiseBurst(c, t, 0.025, 0.035 + Math.random() * 0.03, "bandpass", f, f * 0.8, 4);
-      if (i % 3 === 0) tone(c, "triangle", 900 + Math.random() * 500, 700, t, 0.03, 0.012);
-    }
-    // cửa chạm đỉnh
-    tone(c, "sine", 95, 45, t0 + sec, 0.25, 0.22);
-    noiseBurst(c, t0 + sec, 0.12, 0.12, "lowpass", 1400, 300);
-  },
-
   /** Intro: một dãy đèn trần bật lên (cầu dao đóng "cạch" + tiếng ù của đèn). */
   clunk(i = 0) {
     const c = ac();

@@ -7,20 +7,18 @@ import { W } from "./garage/garden/weather";
 /*
  * Màn khởi đầu, phần bay vào: trong lúc app tải (xe, biệt thự, chuẩn bị đồ hoạ) camera lơ lửng trong
  * mây trên cao, mây cuộn qua như đang bay. Tải xong thì mây tan, camera sà xuống qua khu vườn, lượn
- * qua khe cửa kính trượt vào gara tối rồi dừng trước cửa cuốn — nối tiếp đúng chỗ màn cửa cuốn cũ bắt đầu.
+ * qua khe cửa kính trượt vào gara tối rồi dừng phía trước xe — nối tiếp đúng chỗ màn đèn rọi bắt đầu.
  */
 export const FLIGHT = {
-  /** thời gian bay từ trên mây xuống tới cửa cuốn (giây) */
+  /** thời gian bay từ trên mây xuống tới trước xe trong gara (giây) */
   dur: 9,
   /** mây tan trong khoảng này kể từ lúc bắt đầu bay */
   clear: 2.4,
   /** quá thời gian này mà chưa tải xong thì vẫn bay (phần còn lại tải tiếp) */
   maxWait: 45,
-  /** từ đoạn này của đường bay camera đã vào trong gara → hiện cửa cuốn */
-  inside: 0.86,
 };
 
-/** cảnh camera khi màn cửa cuốn bắt đầu: thấp ngay trước cửa, nhìn vào xe */
+/** cảnh camera khi màn đèn rọi bắt đầu: thấp phía trước xe, nhìn vào xe */
 export function doorShot(sel: Spot) {
   const f = new THREE.Vector3(Math.sin(sel.view), 0, Math.cos(sel.view));
   return {
@@ -31,7 +29,7 @@ export function doorShot(sel: Spot) {
 
 /**
  * Đường bay: từ trên mây trước mặt tiền, hạ dần qua sân trước, lọt qua khe cửa kính trượt (chỗ cánh cửa
- * đang mở, mặt tiền gara) rồi lượn tới chỗ đặt camera trước cửa cuốn.
+ * đang mở, mặt tiền gara) rồi lượn tới chỗ đặt camera phía trước xe.
  */
 export function flightPath(room: Room, sel: Spot) {
   // khe cửa trượt: cửa đặt giữa ở x = DOOR_X, cánh trong trượt hé chừa khe ~1,2 m lệch về phía x nhỏ

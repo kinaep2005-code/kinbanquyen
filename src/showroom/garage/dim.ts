@@ -6,6 +6,8 @@ import * as THREE from "three";
  * Mỗi đèn / vật liệu phát sáng đăng ký một hàm nhận độ sáng, cảnh gọi tất cả mỗi khung hình.
  */
 export const room = { k: 1 };
+/** độ sáng riêng của dàn đèn rọi trong màn mở đầu (< 0 = theo đèn phòng như thường) */
+export const spotIntro = { k: -1 };
 const dimmers = new Set<(k: number) => void>();
 let lastK = -1;
 

@@ -6,13 +6,13 @@ import { ToneMappingMode } from "postprocessing";
 import { Car, defaultCarColor } from "./Car";
 import { ModelCar, PAINT_CAP, type CarInfo } from "./ModelCar";
 import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
-import { GarageDoor, INTRO, introLights, introRoom } from "./Intro";
+import { INTRO, introLights, introRoom, introSpot } from "./Intro";
 import { CloudVeil, FLIGHT, cloudDensity, flightPath, flightU } from "./Flight";
 import { carSound, sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture } from "../library/covers";
-import { applyDim, room as roomLight } from "./garage/dim";
+import { applyDim, room as roomLight, spotIntro } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
 import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
 import { GARDEN_LAYER, Garden } from "./garage/Garden";
@@ -329,8 +329,8 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
 
   // ---- intro khi mở app ----
   // 1. lơ lửng trong mây trên cao trong lúc tải (xe, biệt thự, chuẩn bị đồ hoạ)
-  // 2. tải xong: mây tan, camera sà xuống qua vườn, lọt qua cửa kính vào gara, dừng trước cửa cuốn
-  // 3. cửa cuốn: nổ máy, cửa kéo lên, đèn bật (introAt)
+  // 2. tải xong: mây tan, camera sà xuống qua vườn, lọt qua cửa kính vào gara, dừng trước xe trong gara tối
+  // 3. đèn rọi: nổ máy, đèn trần rọi lên xe, camera lùi ra, đèn phòng bật (introAt)
   const [introAt, setIntroAt] = useState<number | null>(null);
   const introClock: IntroClock = !intro ? null : introAt ?? "wait";
   const fired = useRef(new Set<string>());
@@ -357,7 +357,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       return () => window.clearTimeout(t);
     }
     if (flyAt !== null) {
-      // bay tới cửa cuốn thì bắt đầu màn cửa cuốn
+      // bay tới trước xe thì bắt đầu màn đèn rọi
       const t = window.setTimeout(() => {
         const at = performance.now();
         setIntroAt(at);
@@ -372,7 +372,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
         flyDur.current = FLIGHT.dur;
         sfx.flight(FLIGHT.dur + 0.4);
       } else {
-        // máy quá chậm, biệt thự chưa xong: không bay qua khoảng trống, mây tan thẳng ra trước cửa cuốn
+        // máy quá chậm, biệt thự chưa xong: không bay qua khoảng trống, mây tan thẳng ra trước xe
         flyFrom.current = 1;
         flyDur.current = FLIGHT.clear + 0.4;
       }
@@ -429,16 +429,13 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   useEffect(() => {
     if (!intro) {
       roomLight.k = 1;
+      spotIntro.k = -1;
       focus(sel);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intro]);
   const introCar = entries[selected];
   const introSound = introCar && introCar !== "add" && introCar.car ? carSound(cars[introCar.car], "start") : null;
-  const doorLights = useRef(0);
-  const doorAt = useRef<number | null>(null);
-  const doorGroup = useRef<THREE.Group>(null);
-  doorAt.current = typeof introClock === "number" ? introClock : null;
 
   // ---- số xe đã tải: vẽ lại bóng đổ khi có xe mới hiện ra ----
 
@@ -592,7 +589,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     if (introClock !== null) {
       const t = introTime(introClock);
       roomLight.k = introClock === "wait" ? 0.02 : introRoom(t);
-      doorLights.current = introClock === "wait" ? 0 : introLights(t);
+      spotIntro.k = introClock === "wait" ? 0 : introSpot(t);
       if (introClock !== "wait") {
         const once = (key: string, at: number, fn: () => void) => {
           if (t >= at && !fired.current.has(key)) {
@@ -601,7 +598,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
           }
         };
         once("engine", INTRO.engineAt, () => sfx.engine(introSound));
-        once("door", INTRO.doorFrom, () => sfx.door(INTRO.doorTo - INTRO.doorFrom));
+        once("spot", INTRO.spotAt, () => sfx.clunk(0));
         INTRO.clunks.forEach((at, i) => once(`clunk${i}`, at, () => sfx.clunk(i)));
         once("end", INTRO.end, () => onIntroEnd?.());
       }
@@ -613,7 +610,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     const it = introTime(introClock);
     const launchSpot = launchIndex >= 0 ? spotOf[launchIndex] : undefined;
     if (introClock === "wait" && sel && flight) {
-      // bay vào: lơ lửng trong mây lúc tải, tải xong sà xuống theo đường bay tới trước cửa cuốn
+      // bay vào: lơ lửng trong mây lúc tải, tải xong sà xuống theo đường bay tới trước xe
       reportProgress();
       const now = performance.now();
       const fs = flyAt === null ? null : (now - flyAt) / 1000;
@@ -629,13 +626,11 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       toOrbit(pos, c.cur);
       copyOrbit(c.goal, focusOf(sel));
       c.speed = 1.4;
-      if (doorGroup.current) doorGroup.current.visible = u > FLIGHT.inside;
       return;
     }
-    if (doorGroup.current) doorGroup.current.visible = true;
     cloud.current = 0;
     if (introClock !== null && sel && it < INTRO.cameraBack) {
-      // intro: camera thấp ngay trước cửa cuốn, cửa nằm giữa camera và xe
+      // intro: camera thấp phía trước xe trong gara tối (điểm cuối của đường bay)
       const f = dirOf(sel.view);
       pos.set(sel.x + f.x * 6.6, 1.0, sel.z + f.z * 6.6);
       look.set(sel.x, 0.8, sel.z);
@@ -819,11 +814,6 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       ))}
       <ContactShadows key={shadowKey} position={[0, 0.06, midZ]} scale={[22, room.z1 - room.z0]} resolution={1024} blur={2.4} opacity={0.85} far={1.4} frames={1} />
 
-      {introClock !== null && sel && (
-        <group ref={doorGroup} position={[sel.x, 0, sel.z]} rotation-y={sel.view} visible={false}>
-          <GarageDoor at={doorAt} z={2.5} lights={doorLights} />
-        </group>
-      )}
 
       {/* bộ hậu kỳ dựng một lần, đổi mức chất lượng chỉ bật/tắt hiệu ứng (dựng lại giữa chừng làm hỏng bộ đệm độ sâu) */}
       <EffectComposer multisampling={4}>
@@ -848,7 +838,7 @@ type Props = {
   active: boolean;
   /** đang khởi động (vừa bấm CHƠI): id mục và thời điểm bắt đầu */
   launch: { id: string; at: number } | null;
-  /** chạy intro (cửa cuốn gara) khi mở app; false = bỏ qua / đã xong */
+  /** chạy intro (bay vào gara, đèn rọi) khi mở app; false = bỏ qua / đã xong */
   intro: boolean;
   onIntroStart?: (at: number) => void;
   onIntroEnd?: () => void;
