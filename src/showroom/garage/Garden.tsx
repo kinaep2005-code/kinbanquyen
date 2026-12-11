@@ -5,6 +5,7 @@ import { CEIL, DOOR_X, type Room } from "./layout";
 import { slicer } from "./garden/core";
 import { buildGarden, type GardenData } from "./garden/build";
 import { gardenCacheKey, loadGardenCache, saveGardenCache } from "./garden/cache";
+import { walkSolids } from "./garden/collide";
 import { BIN_NAMES, type BinName } from "./garden/kit";
 import { ENV, HAZE_U, HOME_U, extMat, glowMat, setEnv } from "./garden/mats";
 import { glassDropMat, rainGeometry, rainMat, splashGeometry, splashMat } from "./garden/rain";
@@ -214,6 +215,7 @@ export function Garden({ room, intro = false, reflect = true, onReady }: { room:
   const sunDone = useRef(false);
   useEffect(() => {
     if (ready) setShelters(ready.data.shelters);
+    if (ready) walkSolids.boxes = ready.data.solids;
   }, [ready]);
   useEffect(() => {
     thunderListeners.add(thunder);

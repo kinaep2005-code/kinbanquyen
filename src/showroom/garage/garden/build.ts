@@ -31,6 +31,8 @@ export type GardenData = {
   bmax: THREE.Vector3;
   center: THREE.Vector3;
   shelters: [number, number, number, number][];
+  /** khối đặc để va chạm khi đi dạo: [x0, y0, z0, x1, y1, z1] liên tiếp */
+  solids: Float32Array;
   /** nội thất mẫu thật: hình đã nướng + vật liệu gốc của mẫu (ảnh màu, pháp tuyến, độ nhám) */
   models: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial }[];
 };
@@ -1874,6 +1876,7 @@ export async function buildGarden(room: Room): Promise<GardenData> {
     center: HOME.clone(),
     // mái che: gara, cánh nhà (kể cả sàn tầng trên đua ra), mái hiên trước cửa trượt
     shelters: [[XL - 0.3, Z0 - 0.3, X + 0.3, Z1 + 0.3], [WX0 - 0.1, WZ0 - 1.85, WX1 + 0.1, WZ1 + 0.3], ...villaShelters],
+    solids: Float32Array.from(k.occ.boxes.flatMap((b) => [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z])),
     models,
   };
 }

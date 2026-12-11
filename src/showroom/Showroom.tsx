@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
 import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
@@ -16,7 +16,25 @@ import { applyDim, room as roomLight, spotIntro } from "./garage/dim";
 import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
 import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
 import { GARDEN_LAYER, Garden } from "./garage/Garden";
+import { slideMove } from "./garage/garden/collide";
 import { reportFps, usePerf } from "../lib/perf";
+
+/*
+ * Chặn điểm ảnh lỗi / quá sáng ở mọi vật liệu dựng sẵn (xe, gara, nội thất): vệt bóng của đèn rọi trên chrome
+ * hay sơn bóng có thể lên hàng trăm nghìn, vượt giới hạn số thực 16 bit của bộ hậu kỳ → thành vô cực / NaN,
+ * hiệu ứng toả sáng làm nhoè nó ra cả khung hình → màn hình đen (đứng yên thì đen mãi). Kiểm tra theo bit
+ * (trình dịch shader không bỏ được) rồi kẹp độ sáng; trên mức này mắt vẫn thấy trắng loá như nhau.
+ */
+if (!THREE.ShaderChunk.opaque_fragment.includes("cockpitGuard")) {
+  THREE.ShaderChunk.opaque_fragment =
+    `// cockpitGuard
+{
+  uvec3 cgBits = floatBitsToUint(outgoingLight) & uvec3(0x7f800000u);
+  if (any(equal(cgBits, uvec3(0x7f800000u)))) outgoingLight = vec3(0.0);
+  outgoingLight = min(outgoingLight, vec3(64.0));
+}
+` + THREE.ShaderChunk.opaque_fragment;
+}
 
 export type Entry = LibraryItem | "add";
 
@@ -525,17 +543,25 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       const t = e.target as HTMLElement;
       return t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
     };
+    // phím đi theo VỊ TRÍ phím (e.code), không theo chữ (e.key): bật bộ gõ tiếng Việt (Telex của Windows, Unikey…)
+    // thì e.key thành "Process" / chữ có dấu nên trước đây W A S D không ăn
+    const moveKey = (e: KeyboardEvent) =>
+      ({ KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ShiftLeft: "shift", ShiftRight: "shift" })[e.code] ?? null;
     const kd = (e: KeyboardEvent) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || blocked.current) return;
       const k = e.key.toLowerCase();
-      if (["w", "a", "s", "d"].includes(k)) keys.current.add(k);
+      const mk = moveKey(e);
+      if (mk && mk !== "shift") {
+        keys.current.add(mk);
+        if (e.key === "Process" || e.isComposing) e.preventDefault(); // không để bộ gõ nuốt phím
+      }
       // giữ Space: bay lên, giữ Shift: hạ xuống (như máy bay không người lái), vẫn đi W A S D như thường
       if (e.code === "Space" && !document.querySelector(".is-open, [role=dialog]")) {
         e.preventDefault();
         if ((e.target as HTMLElement).tagName === "BUTTON") (e.target as HTMLElement).blur();
         keys.current.add(" ");
       }
-      if (k === "shift") keys.current.add("shift");
+      if (mk === "shift" || k === "shift") keys.current.add("shift");
       if (k === "escape" && !document.querySelector(".is-open, [role=dialog]")) {
         copyOrbit(c.goal, overviewOf(roomRef.current));
         c.free = true;
@@ -544,7 +570,12 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
         c.speed = 2;
       }
     };
-    const ku = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
+    const ku = (e: KeyboardEvent) => {
+      const mk = moveKey(e);
+      if (mk) keys.current.delete(mk);
+      if (e.code === "Space") keys.current.delete(" ");
+      keys.current.delete(e.key.toLowerCase());
+    };
     const clear = () => keys.current.clear();
     el.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
@@ -702,7 +733,9 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       if (K.has("d")) mv.add(right);
       if (K.has("a")) mv.sub(right);
       if (mv.lengthSq()) {
-        mv.normalize().multiplyScalar(dt * (c.walk ? 2.8 * (1 + (c.h - EYE) / 6) : 3.6));
+        mv.normalize().multiplyScalar(Math.min(dt, 0.1) * (c.walk ? 2.8 * (1 + (c.h - EYE) / 6) : 3.6));
+        // đi dạo: không đi xuyên tường / đồ đạc (trượt dọc theo); kính vẫn đi xuyên được
+        if (c.walk) slideMove(c.goal.target, mv, c.h);
         c.goal.target.add(mv);
         c.cur.target.add(mv);
         c.free = true;
@@ -925,7 +958,43 @@ function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps
   return null;
 }
 
+/** lỗi trong cảnh 3D: ghi lại rồi dựng lại khung 3D (trước đây khung bị gỡ → màn hình đen mãi) */
+class SceneGuard extends Component<{ onCrash: (e: unknown) => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    this.props.onCrash(e);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function Showroom(props: Props) {
+  // dựng lại khung 3D khi cảnh lỗi hoặc card đồ hoạ mất ngữ cảnh (driver reset, máy ngủ dậy, ẩn xuống khay lâu)
+  const [gen, setGen] = useState(0);
+  const crashes = useRef<number[]>([]);
+  const rebuild = useMemo(
+    () => (why: unknown) => {
+      console.error("Khung 3D lỗi, dựng lại", why);
+      const now = performance.now();
+      crashes.current = crashes.current.filter((t) => now - t < 60000);
+      if (crashes.current.length >= 3) return; // lỗi liên tục thì thôi, tránh lặp vô hạn
+      crashes.current.push(now);
+      window.setTimeout(() => setGen((g) => g + 1), 600);
+    },
+    [],
+  );
+  return (
+    <SceneGuard key={gen} onCrash={rebuild}>
+      <ShowroomCanvas {...props} onLost={rebuild} />
+    </SceneGuard>
+  );
+}
+
+function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) => void }) {
   const { active } = props;
   const perf = usePerf();
   const [autoTier, setAutoTier] = useState(2);
@@ -940,6 +1009,12 @@ export function Showroom(props: Props) {
       shadows={{ type: THREE.PCFShadowMap }}
       gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}
       camera={{ position: [6, 2, 6], fov: 40, near: 0.1, far: 240 }}
+      onCreated={({ gl }) => {
+        gl.domElement.addEventListener("webglcontextlost", (e) => {
+          e.preventDefault();
+          onLost("mất ngữ cảnh WebGL");
+        });
+      }}
     >
       <FrameDriver active={active} fps={perf.fps} auto={auto} tier={tierN} onTier={setAutoTier} />
       <Scene {...props} tier={tier} />

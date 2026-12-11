@@ -1,6 +1,6 @@
 [package]
 name = "cockpit"
-version = "0.7.9"
+version = "0.8.0"
 description = "Bảng điều khiển cá nhân"
 edition = "2021"
 

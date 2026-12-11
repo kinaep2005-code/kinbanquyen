@@ -39,6 +39,7 @@ type Meta = {
   bmax: number[];
   center: number[];
   shelters: [number, number, number, number][];
+  solids?: Float32Array;
   models: { geo: GeoRef; mat: string }[];
 };
 
@@ -220,6 +221,7 @@ export async function loadGardenCache(key: string): Promise<GardenData | null> {
       bmax: v3(meta.bmax),
       center: v3(meta.center),
       shelters: meta.shelters,
+      solids: meta.solids ?? new Float32Array(0),
       models,
     };
   } catch (e) {
@@ -257,6 +259,7 @@ export async function saveGardenCache(key: string, d: GardenData) {
       bmax: d.bmax.toArray(),
       center: d.center.toArray(),
       shelters: d.shelters,
+      solids: d.solids,
       models,
     };
     meta.count = list.length;
