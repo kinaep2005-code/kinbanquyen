@@ -6,7 +6,7 @@ import { slicer } from "./garden/core";
 import { buildGarden, type GardenData } from "./garden/build";
 import { BIN_NAMES, type BinName } from "./garden/kit";
 import { ENV, HAZE_U, HOME_U, extMat, glowMat, setEnv } from "./garden/mats";
-import { glassDropMat, rainGeometry, rainMat } from "./garden/rain";
+import { glassDropMat, rainGeometry, rainMat, splashGeometry, splashMat } from "./garden/rain";
 import { HAZE_TARGET, W, setShelters, thunderListeners, updateWeather } from "./garden/weather";
 import { renderSunShadow } from "./garden/sun";
 import { feedWeatherSound, thunder } from "../../lib/weatherSound";
@@ -166,7 +166,8 @@ export function Garden({ room, hold = false, reflect = true }: { room: Room; hol
 
   // thời tiết: mưa rơi, giọt mưa trên kính gara, ánh chớp
   const rainGeo = useMemo(() => rainGeometry(), []);
-  useEffect(() => () => rainGeo.dispose(), [rainGeo]);
+  const splashGeo = useMemo(() => splashGeometry(), []);
+  useEffect(() => () => (rainGeo.dispose(), splashGeo.dispose()), [rainGeo, splashGeo]);
   const drops = useMemo(() => {
     const side = { geo: dropPlane(new THREE.Vector3(room.x1 + 0.1, 0, room.z0), new THREE.Vector3(room.x1 + 0.1, 0, room.z1), new THREE.Vector3(0, 0, -1)), mat: glassDropMat(new THREE.Vector3(1, 0, 0), [1, 1, 0, 0]) };
     // cửa trượt đang hé 1,25 m: chỗ hở không có kính
@@ -180,6 +181,7 @@ export function Garden({ room, hold = false, reflect = true }: { room: Room; hol
   useEffect(() => () => drops.forEach((d) => (d.geo.dispose(), d.mat.dispose())), [drops]);
   const fx = useRef<THREE.Group>(null!);
   const rainMesh = useRef<THREE.Mesh>(null!);
+  const splashMesh = useRef<THREE.Mesh>(null!);
   const dropGroup = useRef<THREE.Group>(null!);
   const bolt = useRef<THREE.DirectionalLight>(null!);
   const capW = useRef({ cloud: -1, wet: -1, fog: -1, day: -1, at: 0 });
@@ -212,6 +214,7 @@ export function Garden({ room, hold = false, reflect = true }: { room: Room; hol
     }
     feedWeatherSound({ rain: W.rain.value, wind: W.wind.value, day: W.day.value, cloud: W.cloud.value, wet: W.wet.value, fog: W.fog.value });
     rainMesh.current.visible = W.rain.value > 0.01;
+    splashMesh.current.visible = W.rain.value > 0.08;
     dropGroup.current.visible = W.rain.value > 0.01 || W.wet.value > 0.05;
     const c = cap.current;
     c.frames++;
@@ -269,6 +272,7 @@ export function Garden({ room, hold = false, reflect = true }: { room: Room; hol
       {boltLight}
       <group ref={fx}>
         <mesh ref={rainMesh} geometry={rainGeo} material={rainMat} renderOrder={4} frustumCulled={false} visible={false} />
+        <mesh ref={splashMesh} geometry={splashGeo} material={splashMat} renderOrder={4} frustumCulled={false} visible={false} />
         <group ref={dropGroup} visible={false}>
           {drops.map((d, i) => (
             <mesh key={i} geometry={d.geo} material={d.mat} renderOrder={1} />
