@@ -132,6 +132,9 @@ export function extMat(o: ExtOpts = {}) {
         return g;
       }
       float wetK; float puddleK;
+      // số lỗi (NaN / vô cực): kiểm tra theo bit, trình dịch shader không tối ưu bỏ được như isnan()
+      bool badF(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+      bool badV(vec3 v){ return badF(v.x) || badF(v.y) || badF(v.z); }
       ` +
       s.fragmentShader
         .replace(
@@ -161,6 +164,7 @@ export function extMat(o: ExtOpts = {}) {
         .replace(
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
+          if (badV(normal) || dot(normal, normal) < 1e-6) normal = badV(nonPerturbedNormal) ? vec3(0.0, 0.0, 1.0) : nonPerturbedNormal;
           if (puddleK > 0.001) {
             // vũng nước: mặt phẳng lặng như gương (che vân đá), lăn tăn gợn mưa
             vec2 rg = rainRipple(vWPos.xz, wTime) * 0.12 * smoothstep(0.02, 0.3, wRain);
@@ -182,13 +186,13 @@ export function extMat(o: ExtOpts = {}) {
               float rel = (dot(normal, D) * 0.5 + 0.5) / max(dot(nonPerturbedNormal, D) * 0.5 + 0.5, 0.2);
               bk *= mix(1.0, clamp(rel, 0.0, 2.2), k);
               // vệt bóng theo đèn (Blinn-Phong chuẩn hoá theo độ nhám)
-              vec3 Hh = normalize(D + geometryViewDir);
+              vec3 hv = D + geometryViewDir; vec3 Hh = hv * inversesqrt(max(dot(hv, hv), 1e-8));
               float a2 = max(pow(material.roughness, 4.0), 0.0006);
               float sp = 2.0 / a2 - 2.0;
               float nh = max(dot(normal, Hh), 0.0);
               float nl = max(dot(normal, D), 0.0);
               float spec = (sp + 8.0) / 25.13 * pow(nh, sp) * nl;
-              reflectedLight.directSpecular += bk * k * material.specularColor * spec * specK * (1.0 - wDay);
+              reflectedLight.directSpecular += min(bk * k * material.specularColor * spec * specK * (1.0 - wDay), vec3(48.0));
             }
             // ban ngày: nắng (có bóng đổ từ bản chụp độ sâu) + ánh trời xanh + ánh hắt từ mặt đất; đèn vườn coi như tắt
             if (wDay > 0.001) {
@@ -214,7 +218,7 @@ export function extMat(o: ExtOpts = {}) {
               #endif
               vec3 dayBk = amb + sunC * nl * lit * (1.0 - inside);
               vec3 sv = normalize((viewMatrix * vec4(sunDir, 0.0)).xyz);
-              vec3 Hs = normalize(sv + geometryViewDir);
+              vec3 hs = sv + geometryViewDir; vec3 Hs = hs * inversesqrt(max(dot(hs, hs), 1e-8));
               float a2s = max(pow(material.roughness, 4.0), 0.0006);
               float sps = 2.0 / a2s - 2.0;
               float specS = (sps + 8.0) / 25.13 * pow(max(dot(normal, Hs), 0.0), sps) * max(dot(normal, sv), 0.0);
@@ -239,7 +243,10 @@ export function extMat(o: ExtOpts = {}) {
             gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol + vec3(0.5, 0.55, 0.7) * wFlash * 0.25, hz);
           }
           // chặn điểm ảnh lỗi (NaN) để không lan vào bản chụp môi trường và hiệu ứng toả sáng
-          if (any(isnan(gl_FragColor.rgb)) || any(isinf(gl_FragColor.rgb))) gl_FragColor.rgb = vec3(0.0);`,
+          if (badV(gl_FragColor.rgb) || badF(gl_FragColor.a)) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+          // kẹp độ sáng: vệt bóng kim loại sát đèn có thể lên hàng triệu, tràn bộ đệm 16 bit của hiệu ứng toả sáng
+          // → cả khung hình đen. Trên mức này mắt vẫn thấy trắng loá như nhau.
+          gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(48.0));`,
         );
   };
   m.customProgramCacheKey = () => (o.leaf ? "gardenExtLeaf" : "gardenExt");

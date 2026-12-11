@@ -28,8 +28,9 @@ export function doorShot(sel: Spot) {
 }
 
 /**
- * Đường bay: từ trên mây trước mặt tiền, hạ dần qua sân trước, lọt qua khe cửa kính trượt (chỗ cánh cửa
- * đang mở, mặt tiền gara) rồi lượn tới chỗ đặt camera phía trước xe.
+ * Đường bay: từ trên mây ngay phía trên sân trước, hạ thẳng xuống, lọt qua khe cửa kính trượt (chỗ cánh cửa
+ * đang mở, mặt tiền gara) rồi lượn tới chỗ đặt camera phía trước xe. Trên cao camera nhìn chếch về gara
+ * (thấy cả biệt thự, hồ bơi), xuống thấp thì nhìn theo hướng bay.
  */
 export function flightPath(room: Room, sel: Spot) {
   // khe cửa trượt: cửa đặt giữa ở x = DOOR_X, cánh trong trượt hé chừa khe ~1,2 m lệch về phía x nhỏ
@@ -37,9 +38,11 @@ export function flightPath(room: Room, sel: Spot) {
   const { pos, look } = doorShot(sel);
   const curve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(gx + 14, 58, gz + 105),
-      new THREE.Vector3(gx + 6, 24, gz + 42),
-      new THREE.Vector3(gx + 1, 6, gz + 10),
+      // bay cao thẳng trên sân trước rồi hạ gần như thẳng đứng xuống khoảng sân trống trước gara:
+      // không đi xuyên hàng bạch đàn / bách tùng trên đồi như đường bay thấp từ xa
+      new THREE.Vector3(gx + 10, 62, gz + 38),
+      new THREE.Vector3(gx + 2, 22, gz + 14),
+      new THREE.Vector3(gx + 0.5, 5, gz + 6),
       new THREE.Vector3(gx, 1.7, gz + 2.6),
       new THREE.Vector3(gx, 1.45, gz - 1.4),
       pos,
@@ -47,7 +50,7 @@ export function flightPath(room: Room, sel: Spot) {
     false,
     "centripetal",
   );
-  return { curve, look };
+  return { curve, look, front: new THREE.Vector3(gx, 1.5, gz - 2) };
 }
 
 const smoother = (x: number) => {
