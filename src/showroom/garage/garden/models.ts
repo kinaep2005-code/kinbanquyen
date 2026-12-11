@@ -78,3 +78,20 @@ export function place(k: Kit, id: ModelId, x: number, y: number, z: number, yaw 
   k.occ.add(x - ex, y, z - ez, x + ex, y + m.size.y * s, z + ez);
   return m.size.clone().multiplyScalar(s);
 }
+
+/**
+ * Tên cố định cho từng vật liệu của mẫu ("tên mẫu#thứ tự phần"), để bản biệt thự lưu sẵn tìm lại đúng
+ * vật liệu gốc (ảnh màu, pháp tuyến…) khi đọc lên ở lần mở app sau.
+ */
+export async function modelMaterialKeys() {
+  const byMat = new Map<THREE.Material, string>();
+  const byKey = new Map<string, THREE.MeshStandardMaterial>();
+  const all = await loadModels();
+  for (const [id, m] of all)
+    m.parts.forEach((q, i) => {
+      const key = `${id}#${i}`;
+      byKey.set(key, q.mat);
+      if (!byMat.has(q.mat)) byMat.set(q.mat, key);
+    });
+  return { byMat, byKey };
+}

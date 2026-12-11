@@ -251,6 +251,29 @@ export const sfx = {
     noiseBurst(c, t, 0.02, 0.03, "highpass", 3000);
   },
 
+  /** Gió lùa khi camera bay từ trên mây xuống gara (màn khởi đầu) */
+  flight(sec: number) {
+    const c = ac();
+    if (!c) return;
+    const t = c.currentTime;
+    const s = c.createBufferSource();
+    s.buffer = noise;
+    s.loop = true;
+    const bq = c.createBiquadFilter();
+    bq.type = "bandpass";
+    bq.Q.value = 0.7;
+    bq.frequency.setValueAtTime(260, t);
+    bq.frequency.linearRampToValueAtTime(900, t + sec * 0.5);
+    bq.frequency.linearRampToValueAtTime(300, t + sec);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.09, t + sec * 0.45);
+    g.gain.linearRampToValueAtTime(0.0001, t + sec);
+    s.connect(bq).connect(g).connect(master);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + sec + 0.1);
+  },
+
   /** Đổi xe trên vòng trưng bày */
   whoosh() {
     const c = ac();

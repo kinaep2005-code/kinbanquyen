@@ -159,9 +159,13 @@ export default function App() {
   // Intro khi mở app (cửa cuốn gara + đèn pha). Bấm chuột / phím bất kỳ để bỏ qua.
   const [intro, setIntro] = useState(() => load<boolean>("cockpit.intro", true));
   const [introAt, setIntroAt] = useState<number | null>(null);
+  // tiến độ tải trong lúc bay trên mây (null = chưa bắt đầu)
+  const [introProg, setIntroProg] = useState<{ p: number; label: string } | null>(null);
+  const onIntroProgress = useCallback((p: number, label: string) => setIntroProg({ p, label }), []);
   const endIntro = useCallback(() => {
     setIntro(false);
     setIntroAt(null);
+    setIntroProg(null);
   }, []);
   useEffect(() => {
     if (!intro) return;
@@ -436,9 +440,15 @@ export default function App() {
 
       <div className={`stage ${launch ? "is-launching" : ""} ${intro ? "is-intro" : ""}`} onWheel={launch || intro || walking ? undefined : onWheel}>
         <Showroom entries={entries} cars={carsById} selected={selIndex} onSelect={selectIndex} onActivate={activate} active={active}
-          launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} onWalk={setWalking} />
+          launch={launch && { id: launch.id, at: launch.at }} intro={intro} onIntroStart={setIntroAt} onIntroEnd={endIntro} onIntroProgress={onIntroProgress} onWalk={setWalking} />
         {intro && (
-          <div className={`intro-overlay ${introAt !== null ? "is-started" : ""}`} aria-hidden>
+          <div className={`intro-overlay ${introAt !== null || introProg ? "is-started" : ""}`} aria-hidden>
+            {introProg && introProg.p < 1 && (
+              <div className="intro-load">
+                <div className="intro-load-label">{introProg.label}…</div>
+                <div className="intro-load-bar"><i style={{ transform: `scaleX(${introProg.p})` }} /></div>
+              </div>
+            )}
             <div className="intro-skip">Bấm phím bất kỳ để bỏ qua</div>
           </div>
         )}

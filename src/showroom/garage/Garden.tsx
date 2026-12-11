@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { CEIL, DOOR_X, type Room } from "./layout";
 import { slicer } from "./garden/core";
 import { buildGarden, type GardenData } from "./garden/build";
+import { gardenCacheKey, loadGardenCache, saveGardenCache } from "./garden/cache";
 import { BIN_NAMES, type BinName } from "./garden/kit";
 import { ENV, HAZE_U, HOME_U, extMat, glowMat, setEnv } from "./garden/mats";
 import { glassDropMat, rainGeometry, rainMat, splashGeometry, splashMat } from "./garden/rain";
@@ -87,13 +88,17 @@ function dropPlane(a: THREE.Vector3, b: THREE.Vector3, U: THREE.Vector3) {
   return g;
 }
 
-/** hold: đang chạy intro (cửa cuốn) → chờ intro xong mới dựng để không làm khựng hoạt cảnh */
 /** lớp riêng của khu vườn: camera chính nhìn thấy, còn sàn gương gara (chỉ nhìn lớp 0) có thể bỏ qua
  * để khỏi vẽ lại cả khu vườn lần thứ hai mỗi khung hình */
 export const GARDEN_LAYER = 1;
 
-export function Garden({ room, hold = false, reflect = true }: { room: Room; hold?: boolean; reflect?: boolean }) {
+/**
+ * intro: đang chạy màn khởi đầu (vẫn dựng ngay, mây che; bản lưu sẵn để dành tới lúc xong intro mới ghi).
+ * onReady: biệt thự đã dựng / đọc xong và đã gắn vào cảnh.
+ */
+export function Garden({ room, intro = false, reflect = true, onReady }: { room: Room; intro?: boolean; reflect?: boolean; onReady?: () => void }) {
   const [ready, setReady] = useState<Ready | null>(null);
+  const fresh = useRef(false); // vừa dựng mới (chưa có bản lưu) → lưu lại khi rảnh
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
 
@@ -102,25 +107,46 @@ export function Garden({ room, hold = false, reflect = true }: { room: Room; hol
   const roomRef = useRef(room);
   roomRef.current = room;
   useEffect(() => {
-    if (hold) return;
     let alive = true;
     const room = roomRef.current;
     const t = setTimeout(async () => {
-      const [tex, oak] = await Promise.all([gardenTextures(slicer(12)), oakFloor()]);
+      const [tex, oak, saved] = await Promise.all([gardenTextures(slicer(12)), oakFloor(), cache.has(key) ? null : loadGardenCache(gardenCacheKey(key))]);
       if (!alive) return;
-      let data = cache.get(key);
+      let data = cache.get(key) ?? saved;
+      fresh.current = false;
       if (!data) {
+        const t0 = performance.now();
         data = await buildGarden(room);
-        cache.set(key, data);
-        if (cache.size > 3) cache.delete(cache.keys().next().value!);
-      }
+        fresh.current = true;
+        console.info(`[biệt thự] dựng mới ${Math.round(performance.now() - t0)} ms`);
+      } else if (saved) console.info("[biệt thự] đọc bản lưu sẵn");
+      cache.set(key, data);
+      if (cache.size > 3) cache.delete(cache.keys().next().value!);
       if (alive) setReady({ data, tex, oak });
-    }, 250);
+    }, 50);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [key, hold]);
+  }, [key]);
+  // báo đã sẵn sàng sau khi các khối đã gắn vào cảnh
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  useEffect(() => {
+    if (!ready) return;
+    const id = requestAnimationFrame(() => onReadyRef.current?.());
+    return () => cancelAnimationFrame(id);
+  }, [ready]);
+  // vừa dựng mới: xong màn khởi đầu, đợi rảnh rồi lưu lại cho lần mở app sau
+  useEffect(() => {
+    if (!ready || !fresh.current || intro) return;
+    const data = ready.data;
+    const t = setTimeout(() => {
+      fresh.current = false;
+      void saveGardenCache(gardenCacheKey(key), data);
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [ready, intro, key]);
 
   const mats = useMemo(() => {
     if (!ready) return null;

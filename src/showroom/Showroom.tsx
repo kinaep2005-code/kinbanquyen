@@ -7,6 +7,7 @@ import { Car, defaultCarColor } from "./Car";
 import { ModelCar, PAINT_CAP, type CarInfo } from "./ModelCar";
 import { CarLights, DEFAULT_LIGHTS, launchCurve } from "./CarLights";
 import { GarageDoor, INTRO, introLights, introRoom } from "./Intro";
+import { CloudVeil, FLIGHT, cloudDensity, flightPath, flightU } from "./Flight";
 import { carSound, sfx } from "../lib/sfx";
 import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
@@ -255,7 +256,7 @@ function Slot({ entry, car, spot, selected, hovered, lit, lamps, priority, onHov
 const ENV_NORMAL = 0.9;
 const DARK_ENV = 0.04;
 
-function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd, onWalk, tier }: Props & { tier: Tier }) {
+function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd, onIntroProgress, onWalk, tier }: Props & { tier: Tier }) {
   const scene = useThree((s) => s.scene);
   const size = useThree((s) => s.size);
   const gl = useThree((s) => s.gl);
@@ -326,27 +327,105 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selKey]);
 
-  // ---- intro khi mở app: đợi xe đang chọn tải xong rồi mới mở cửa ----
-  const [carReady, setCarReady] = useState(false);
+  // ---- intro khi mở app ----
+  // 1. lơ lửng trong mây trên cao trong lúc tải (xe, biệt thự, chuẩn bị đồ hoạ)
+  // 2. tải xong: mây tan, camera sà xuống qua vườn, lọt qua cửa kính vào gara, dừng trước cửa cuốn
+  // 3. cửa cuốn: nổ máy, cửa kéo lên, đèn bật (introAt)
   const [introAt, setIntroAt] = useState<number | null>(null);
   const introClock: IntroClock = !intro ? null : introAt ?? "wait";
   const fired = useRef(new Set<string>());
-  const markReady = useMemo(() => () => setCarReady(true), []);
+  const [loaded, setLoaded] = useState(0);
+  const bump = useMemo(() => () => setLoaded((n) => n + 1), []);
+  const [gardenReady, setGardenReady] = useState(false);
+  const markGarden = useMemo(() => () => setGardenReady(true), []);
+  const [warm, setWarm] = useState(false);
+  const [flyAt, setFlyAt] = useState<number | null>(null);
+  const hoverFrom = useRef(performance.now());
+  const flyFrom = useRef(0);
+  // thời lượng bay: đủ chuyến bay, hoặc ngắn (mây tan thẳng vào cửa) khi biệt thự chưa dựng xong
+  const flyDur = useRef(FLIGHT.dur);
+  const gardenRef = useRef(false);
+  gardenRef.current = gardenReady;
+  const flightNow = useRef(0);
+  const cloud = useRef(intro ? 1 : 0);
+  const modelCount = entries.filter((e) => e !== "add" && e.car && cars[e.car]).length;
+  const carsDone = Math.min(loaded, modelCount);
   useEffect(() => {
     if (!intro || introAt !== null || !active) return;
     if (!entries.length) {
       const t = window.setTimeout(() => onIntroEnd?.(), 2500);
       return () => window.clearTimeout(t);
     }
-    if (carReady) {
-      const at = performance.now();
-      setIntroAt(at);
-      onIntroStart?.(at);
+    if (flyAt !== null) {
+      // bay tới cửa cuốn thì bắt đầu màn cửa cuốn
+      const t = window.setTimeout(() => {
+        const at = performance.now();
+        setIntroAt(at);
+        onIntroStart?.(at);
+      }, Math.max(0, flyAt + flyDur.current * 1000 - performance.now()));
+      return () => window.clearTimeout(t);
+    }
+    if (warm) {
+      const now = performance.now();
+      if (gardenRef.current) {
+        flyFrom.current = flightU((now - hoverFrom.current) / 1000, null, 0);
+        flyDur.current = FLIGHT.dur;
+        sfx.flight(FLIGHT.dur + 0.4);
+      } else {
+        // máy quá chậm, biệt thự chưa xong: không bay qua khoảng trống, mây tan thẳng ra trước cửa cuốn
+        flyFrom.current = 1;
+        flyDur.current = FLIGHT.clear + 0.4;
+      }
+      setFlyAt(now);
       return;
     }
-    const t = window.setTimeout(() => setCarReady(true), 6000);
+    // máy quá chậm: quá lâu chưa tải xong thì vẫn bay, phần còn lại tải tiếp
+    const t = window.setTimeout(() => setWarm(true), Math.max(0, hoverFrom.current + FLIGHT.maxWait * 1000 - performance.now()));
     return () => window.clearTimeout(t);
-  }, [intro, introAt, active, carReady, entries.length, onIntroStart, onIntroEnd]);
+  }, [intro, introAt, active, warm, flyAt, entries.length, onIntroStart, onIntroEnd]);
+  // xe + biệt thự đã có: dịch sẵn shader và đưa sẵn ảnh lên card đồ hoạ (sau mây) để lúc bay không khựng
+  useEffect(() => {
+    if (!intro || warm || !gardenReady || carsDone < modelCount) return;
+    let alive = true;
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(async () => {
+        try {
+          scene.traverse((o) => {
+            const m = (o as THREE.Mesh).material;
+            if (!m) return;
+            for (const x of Array.isArray(m) ? m : [m])
+              for (const v of Object.values(x)) if ((v as THREE.Texture | null)?.isTexture) gl.initTexture(v as THREE.Texture);
+          });
+          await gl.compileAsync(scene, camera);
+        } catch (e) {
+          console.warn("Không chuẩn bị sẵn được đồ hoạ", e);
+        }
+        if (alive) setWarm(true);
+      });
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(id);
+    };
+  }, [intro, warm, gardenReady, carsDone, modelCount, gl, scene, camera]);
+  // báo tiến độ tải cho lớp chữ phía trên
+  const lastProg = useRef("");
+  const reportProgress = () => {
+    if (!onIntroProgress) return;
+    let p = 1, label = "";
+    if (flyAt === null) {
+      const hs = (performance.now() - hoverFrom.current) / 1000;
+      const garden = gardenReady ? 1 : 0.92 * (1 - Math.exp(-hs / 8));
+      const carsK = modelCount ? carsDone / modelCount : 1;
+      p = Math.min(0.99, 0.6 * garden + 0.25 * carsK + (warm ? 0.15 : 0));
+      label = !gardenReady ? "Đang dựng biệt thự" : carsDone < modelCount ? "Đang tải xe" : "Đang chuẩn bị đồ hoạ";
+    }
+    const k = `${Math.round(p * 100)}|${label}`;
+    if (k === lastProg.current) return;
+    lastProg.current = k;
+    onIntroProgress(p, label);
+  };
+  const flight = useMemo(() => (sel ? flightPath(room, sel) : null), [room, sel]);
   useEffect(() => {
     if (!intro) {
       roomLight.k = 1;
@@ -358,11 +437,10 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
   const introSound = introCar && introCar !== "add" && introCar.car ? carSound(cars[introCar.car], "start") : null;
   const doorLights = useRef(0);
   const doorAt = useRef<number | null>(null);
+  const doorGroup = useRef<THREE.Group>(null);
   doorAt.current = typeof introClock === "number" ? introClock : null;
 
   // ---- số xe đã tải: vẽ lại bóng đổ khi có xe mới hiện ra ----
-  const [loaded, setLoaded] = useState(0);
-  const bump = useMemo(() => () => setLoaded((n) => n + 1), []);
 
   // ---- điều khiển: kéo = xoay camera, chuột phải = dời, lăn = gần xa, WASD = đi, Esc = toàn cảnh ----
   const blocked = useRef(false);
@@ -534,6 +612,28 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     // camera
     const it = introTime(introClock);
     const launchSpot = launchIndex >= 0 ? spotOf[launchIndex] : undefined;
+    if (introClock === "wait" && sel && flight) {
+      // bay vào: lơ lửng trong mây lúc tải, tải xong sà xuống theo đường bay tới trước cửa cuốn
+      reportProgress();
+      const now = performance.now();
+      const fs = flyAt === null ? null : (now - flyAt) / 1000;
+      const u = flightU((now - hoverFrom.current) / 1000, fs, flyFrom.current, flyDur.current);
+      flightNow.current = u;
+      cloud.current = cloudDensity(fs);
+      flight.curve.getPointAt(u, pos);
+      flight.curve.getPointAt(Math.min(1, u + 0.06), look);
+      look.lerp(flight.look, THREE.MathUtils.smoothstep(u, 0.72, 1));
+      camera.position.copy(pos);
+      camera.lookAt(look);
+      copyOrbit(c.cur, focusOf(sel));
+      toOrbit(pos, c.cur);
+      copyOrbit(c.goal, focusOf(sel));
+      c.speed = 1.4;
+      if (doorGroup.current) doorGroup.current.visible = u > FLIGHT.inside;
+      return;
+    }
+    if (doorGroup.current) doorGroup.current.visible = true;
+    cloud.current = 0;
     if (introClock !== null && sel && it < INTRO.cameraBack) {
       // intro: camera thấp ngay trước cửa cuốn, cửa nằm giữa camera và xe
       const f = dirOf(sel.view);
@@ -706,20 +806,21 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       <Glazing room={room} />
       <Podium shadowKey={shadowKey} />
       <TrackingSpots spots={spots} target={litSpot} full={launchIndex >= 0} gain={litGain} live={launchIndex >= 0 || introClock !== null} />
-      <Garden room={room} hold={introClock !== null} reflect={tier.gardenReflect} />
+      <Garden room={room} intro={introClock !== null} reflect={tier.gardenReflect} onReady={markGarden} />
+      {introClock !== null && <CloudVeil dens={cloud} />}
 
       {entries.map((e, i) => (
         <Slot key={e === "add" ? "add" : e.id} entry={e} car={e !== "add" && e.car ? cars[e.car] : undefined} spot={spotOf[i]}
           selected={i === selected} hovered={i === hover} lit={i === litIndex} lamps={walking ? i === hover : i === selected} priority={Math.abs(i - selected)}
           onHover={(on) => hoverSlot(i, on)} onPick={() => pick(i)} onActivate={() => onActivate(i)}
           launchAt={i === launchIndex && launch ? launch.at : null} intro={i === selected ? introClock : null}
-          onReady={i === selected ? markReady : undefined} onLoaded={bump}
+          onLoaded={bump}
           onAlbedo={(v) => setAlbedos((a) => (a[keyOf(e)] === v ? a : { ...a, [keyOf(e)]: v }))} />
       ))}
       <ContactShadows key={shadowKey} position={[0, 0.06, midZ]} scale={[22, room.z1 - room.z0]} resolution={1024} blur={2.4} opacity={0.85} far={1.4} frames={1} />
 
       {introClock !== null && sel && (
-        <group position={[sel.x, 0, sel.z]} rotation-y={sel.view}>
+        <group ref={doorGroup} position={[sel.x, 0, sel.z]} rotation-y={sel.view} visible={false}>
           <GarageDoor at={doorAt} z={2.5} lights={doorLights} />
         </group>
       )}
@@ -751,6 +852,8 @@ type Props = {
   intro: boolean;
   onIntroStart?: (at: number) => void;
   onIntroEnd?: () => void;
+  /** tiến độ tải trong màn khởi đầu (0..1) và việc đang làm; 1 = đã tải xong, đang bay vào */
+  onIntroProgress?: (p: number, label: string) => void;
   /** báo khi ra khỏi gara (đi dạo W A S D, bay trên cao bằng Space) / quay lại gara */
   onWalk?: (walking: boolean) => void;
 };

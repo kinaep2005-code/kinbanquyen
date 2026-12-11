@@ -855,6 +855,22 @@ input[type="checkbox"]:active { transform: scale(.85); }
 /* lúc đợi xe tải xong: màn đen; bắt đầu intro thì mở dần ra cảnh gara tối */
 .intro-overlay.is-started { animation: introUnveil .7s var(--ease-soft) both; }
 @keyframes introUnveil { from { background: #000; } to { background: transparent; } }
+/* đang bay trên mây chờ tải: dòng chữ nhỏ + vạch tiến độ mảnh ở giữa phía dưới */
+.intro-load {
+  position: absolute; left: 50%; bottom: 64px; width: min(320px, 60vw);
+  transform: translateX(-50%);
+  display: grid; gap: 10px; justify-items: center;
+  animation: fade .8s var(--ease-soft) .4s both;
+}
+.intro-load-label {
+  font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .62); text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
+}
+.intro-load-bar { width: 100%; height: 2px; background: rgba(255, 255, 255, .14); border-radius: 2px; overflow: hidden; }
+.intro-load-bar i {
+  display: block; height: 100%; background: rgba(255, 255, 255, .85);
+  transform-origin: left center; transition: transform .5s var(--ease-soft);
+}
 .intro-skip {
   position: absolute; right: 22px; bottom: 18px;
   font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
