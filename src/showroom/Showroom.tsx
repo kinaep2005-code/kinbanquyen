@@ -19,6 +19,7 @@ import { GARDEN_LAYER, Garden } from "./garage/Garden";
 import { BODY, ceilAt, floorAt, slideMove } from "./garage/garden/collide";
 import { reportFps, usePerf } from "../lib/perf";
 import { isAppHidden } from "../lib/appHidden";
+import { W as WEATHER } from "./garage/garden/weather";
 
 /*
  * Chặn điểm ảnh lỗi / quá sáng ở mọi vật liệu dựng sẵn (xe, gara, nội thất): vệt bóng của đèn rọi trên chrome
@@ -276,8 +277,21 @@ function Slot({ entry, car, spot, selected, hovered, lit, lamps, priority, onHov
 const ENV_NORMAL = 0.9;
 const DARK_ENV = 0.04;
 
-function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd, onIntroProgress, onWalk, tier }: Props & { tier: Tier }) {
+/*
+ * Canh màn hình đen: mỗi giây đọc 3 hàng điểm ảnh của khung hình vừa vẽ. Đen kịt (toàn số 0 — dấu hiệu giá trị
+ * NaN / vô hạn lọt vào bộ hậu kỳ, bộ đệm hỏng sau khi đổi kích thước, hay khung bị WebView bỏ trống) 2 lần liền
+ * thì tự sửa, mỗi lần nặng tay hơn:
+ *  1. làm sạch trạng thái (camera, thời tiết), dựng lại bộ hậu kỳ, vẽ lại bóng đổ
+ *  2. dựng lại toàn bộ khung 3D
+ *  3. bỏ bộ hậu kỳ, vẽ thẳng (hình đơn giản hơn chút nhưng không bao giờ đen)
+ * Mức đang ở nhớ qua các lần dựng lại khung 3D; sáng bình thường 60 giây thì về 0.
+ */
+const blackDog = { level: 0, okSince: 0, fxOff: false };
+
+function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, active, onIntroStart, onIntroEnd, onIntroProgress, onWalk, tier, onRebuild }: Props & { tier: Tier; onRebuild: (why: unknown) => void }) {
   const scene = useThree((s) => s.scene);
+  const [fxKey, setFxKey] = useState(0);
+  const [fxOff, setFxOff] = useState(blackDog.fxOff);
   const size = useThree((s) => s.size);
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
@@ -332,6 +346,69 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     const cur = { ...start, target: start.target.clone() };
     cam.current = { cur, goal: { ...start, target: start.target.clone() }, free: false, speed: 2.4, walk: false, h: EYE, fly: false };
   }
+  const dog = useRef({ last: 0, black: 0, buf: new Uint8Array(0) });
+  const resetCam = () => {
+    const start = sel ? focusOf(sel) : overviewOf(room);
+    const c = cam.current!;
+    copyOrbit(c.cur, start);
+    copyOrbit(c.goal, start);
+    Object.assign(c, { free: false, speed: 2.4, walk: false, h: EYE, fly: false });
+  };
+  const finiteOrbit = (o: Orbit) => Number.isFinite(o.az + o.el + o.dist + o.target.x + o.target.y + o.target.z);
+  // chạy sau bộ hậu kỳ (ưu tiên 2): đọc khung hình vừa vẽ ra màn hình
+  useFrame(({ gl, scene: sc, camera: cm }) => {
+    if (fxOff) gl.render(sc, cm);
+    const now = performance.now();
+    const d = dog.current;
+    if (now - d.last < 1000) return;
+    d.last = now;
+    // camera / thời tiết hỏng (NaN) thì sửa ngay, khỏi đợi màn hình đen
+    const c = cam.current!;
+    if (!finiteOrbit(c.cur) || !finiteOrbit(c.goal) || !Number.isFinite(c.h) || !Number.isFinite(cm.position.x + cm.position.y + cm.position.z)) {
+      console.warn("[màn đen] camera hỏng, đặt lại");
+      resetCam();
+    }
+    for (const u of Object.values(WEATHER)) if (typeof u.value === "number" && !Number.isFinite(u.value)) u.value = 0;
+    // màn đèn rọi lúc mở app: gara tối hẳn trong tích tắc là cố ý
+    if (typeof introClock === "number") { d.black = 0; return; }
+    const ctx = gl.getContext();
+    const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+    if (w < 8 || h < 8 || ctx.isContextLost()) return;
+    if (d.buf.length < w * 4) d.buf = new Uint8Array(w * 4);
+    gl.setRenderTarget(null);
+    let mx = 0;
+    for (const fy of [0.3, 0.55, 0.8]) {
+      ctx.readPixels(0, Math.floor(h * fy), w, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, d.buf);
+      for (let i = 0; i < w * 4; i += 12) mx = Math.max(mx, d.buf[i] + d.buf[i + 1] + d.buf[i + 2]);
+      if (mx > 1) break;
+    }
+    if (mx > 1) {
+      d.black = 0;
+      if (!blackDog.okSince) blackDog.okSince = now;
+      if (now - blackDog.okSince > 60000) blackDog.level = 0;
+      return;
+    }
+    blackDog.okSince = 0;
+    if (++d.black < 2) return;
+    d.black = 0;
+    const lv = ++blackDog.level;
+    console.warn("[màn đen] phát hiện khung hình đen, tự sửa mức", lv);
+    if (lv === 1) {
+      resetCam();
+      for (const u of Object.values(WEATHER)) if (typeof u.value === "number") u.value = Math.min(Math.max(u.value, 0), 2);
+      gl.shadowMap.needsUpdate = true;
+      setFxKey((k) => k + 1);
+    } else if (lv === 2) {
+      onRebuild("màn hình đen");
+    } else if (!blackDog.fxOff) {
+      blackDog.fxOff = true;
+      setFxOff(true);
+    } else onRebuild("màn hình đen (đã tắt hậu kỳ)");
+  }, 2);
+  // không có bộ hậu kỳ thì renderer tự nén sáng như bộ hậu kỳ vẫn làm
+  useEffect(() => {
+    gl.toneMapping = fxOff ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  }, [gl, fxOff]);
   const focus = (s: Spot | undefined) => {
     if (!s) return;
     const c = cam.current!;
@@ -751,9 +828,9 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       if (K.has("d")) mv.add(right);
       if (K.has("a")) mv.sub(right);
       if (mv.lengthSq()) {
-        // đi bộ ~1,4 m/s như người đi dạo; bay càng cao lướt ngang càng nhanh một chút
+        // đi dạo ~2,4 m/s (đi nhanh); bay càng cao lướt ngang càng nhanh một chút
         const air = c.fly ? Math.max(0, c.h - EYE - ground) : 0;
-        mv.normalize().multiplyScalar(Math.min(dt, 0.1) * (c.walk ? 1.4 * Math.min(3, 1 + air / 10) : 3.6));
+        mv.normalize().multiplyScalar(Math.min(dt, 0.1) * (c.walk ? 2.4 * Math.min(3, 1 + air / 10) : 3.6));
         // đi dạo: không đi xuyên tường, kính, đồ đạc, không lội xuống hồ (trượt dọc theo vật cản)
         if (c.walk) slideMove(c.goal.target, mv, c.h - EYE);
         c.goal.target.add(mv);
@@ -870,14 +947,14 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
 
 
       {/* bộ hậu kỳ dựng một lần, đổi mức chất lượng chỉ bật/tắt hiệu ứng (dựng lại giữa chừng làm hỏng bộ đệm độ sâu) */}
-      <EffectComposer multisampling={4}>
+      {!fxOff && <EffectComposer key={fxKey} multisampling={4}>
         {/* ngưỡng trên mức sơn xe được rọi: chỉ đèn (vật phát sáng) mới loè, thân xe trắng không bị quầng sáng */}
         {/* bóng che khuất theo màn hình: góc tường, chân xe, hốc bánh, khe nội thất tối lại tự nhiên */}
         {/* trong mây lúc khởi động thì tắt: bóng che khuất tính theo cảnh phía sau làm lớp mây tối sầm */}
         <N8AO enabled={!!tier.ao && introClock !== "wait"} aoRadius={0.55} distanceFalloff={0.35} intensity={2.4} quality={tier.ao ?? "performance"} halfRes color="black" />
         <Bloom mipmapBlur luminanceThreshold={1.4} luminanceSmoothing={0.3} intensity={0.75} radius={0.7} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      </EffectComposer>
+      </EffectComposer>}
     </>
   );
 }
@@ -1039,6 +1116,12 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
   const auto = perf.quality === "auto";
   const tierN = auto ? autoTier : FIXED_TIER[perf.quality];
   const tier = TIERS[tierN];
+  // khung 3D cũ bị gỡ (lúc dựng lại) cũng phát "mất ngữ cảnh": bỏ qua, chỉ tính khi khung đang dùng
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   return (
     <Canvas
       className="showroom-canvas"
@@ -1051,12 +1134,12 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
       onCreated={({ gl }) => {
         gl.domElement.addEventListener("webglcontextlost", (e) => {
           e.preventDefault();
-          onLost("mất ngữ cảnh WebGL");
+          if (!gone.current) onLost("mất ngữ cảnh WebGL");
         });
       }}
     >
       <FrameDriver active={active} fps={perf.fps} auto={auto} tier={tierN} onTier={setAutoTier} />
-      <Scene {...props} tier={tier} />
+      <Scene {...props} tier={tier} onRebuild={onLost} />
     </Canvas>
   );
 }
