@@ -45,13 +45,22 @@ function ripple(e: PointerEvent) {
   window.setTimeout(() => s.remove(), 900);
 }
 
-/** Chỉ vẽ 3D liên tục khi cửa sổ đang hiện và đang được dùng (focus hoặc có chuột). */
-function useActive() {
+/**
+ * Chỉ vẽ 3D liên tục khi cửa sổ đang hiện và đang được dùng (focus hoặc có chuột).
+ * `keep`: vẫn vẽ đủ tốc độ dù không focus (màn mở đầu — app tự mở cùng Windows / bấm sang chỗ khác lúc đang tải
+ * thì màn mở đầu vẫn chạy, không đứng hình).
+ */
+function useActive(keep: boolean) {
   const [active, setActive] = useState(true);
+  const keepRef = useRef(keep);
+  keepRef.current = keep;
+  const updRef = useRef<() => void>(() => {});
+  useEffect(() => updRef.current(), [keep]);
   useEffect(() => {
     let hovered = false;
     // Ngoài app (xem trên trình duyệt) thì luôn vẽ để dễ chỉnh giao diện
-    const upd = () => setActive(!isAppHidden() && document.visibilityState === "visible" && (!isTauri || document.hasFocus() || hovered));
+    const upd = () => setActive(!isAppHidden() && document.visibilityState === "visible" && (!isTauri || keepRef.current || document.hasFocus() || hovered));
+    updRef.current = upd;
     // bấm X ẩn xuống khay: chuột không kịp "rời" cửa sổ nên phải tự bỏ trạng thái đang trỏ chuột
     const offHidden = onAppHidden((h) => { if (h) hovered = false; upd(); });
     const enter = () => { hovered = true; upd(); };
@@ -80,7 +89,6 @@ export default function App() {
   const stats = useSystemStats(2000);
   const lib = useLibrary();
   const garage = useGarage();
-  const active = useActive();
 
   const [category, setCategory] = useState<Category>(() => load<Category>("cockpit.category", "all"));
   const [query, setQuery] = useState("");
@@ -158,6 +166,7 @@ export default function App() {
 
   // Intro khi mở app (bay từ mây vào gara tối, đèn rọi lên xe). Bấm chuột / phím bất kỳ để bỏ qua.
   const [intro, setIntro] = useState(() => load<boolean>("cockpit.intro", true));
+  const active = useActive(intro);
   const [introAt, setIntroAt] = useState<number | null>(null);
   // tiến độ tải trong lúc bay trên mây (null = chưa bắt đầu)
   const [introProg, setIntroProg] = useState<{ p: number; label: string } | null>(null);

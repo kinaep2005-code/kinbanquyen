@@ -279,8 +279,8 @@ const DARK_ENV = 0.04;
 
 /*
  * Canh màn hình đen: mỗi giây đọc 3 hàng điểm ảnh của khung hình vừa vẽ. Đen kịt (toàn số 0 — dấu hiệu giá trị
- * NaN / vô hạn lọt vào bộ hậu kỳ, bộ đệm hỏng sau khi đổi kích thước, hay khung bị WebView bỏ trống) 2 lần liền
- * thì tự sửa, mỗi lần nặng tay hơn:
+ * NaN / vô hạn lọt vào bộ hậu kỳ, bộ đệm hỏng sau khi đổi kích thước, hay khung bị WebView bỏ trống) 3 lần liền
+ * → tự sửa, mỗi lần nặng tay hơn:
  *  1. làm sạch trạng thái (camera, thời tiết), dựng lại bộ hậu kỳ, vẽ lại bóng đổ
  *  2. dựng lại toàn bộ khung 3D
  *  3. bỏ bộ hậu kỳ, vẽ thẳng (hình đơn giản hơn chút nhưng không bao giờ đen)
@@ -346,7 +346,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     const cur = { ...start, target: start.target.clone() };
     cam.current = { cur, goal: { ...start, target: start.target.clone() }, free: false, speed: 2.4, walk: false, h: EYE, fly: false };
   }
-  const dog = useRef({ last: 0, black: 0, buf: new Uint8Array(0) });
+  const dog = useRef({ last: 0, black: 0, buf: new Uint8Array(0), pbo: null as WebGLBuffer | null, sync: null as WebGLSync | null, size: 0, w: 0 });
   const resetCam = () => {
     const start = sel ? focusOf(sel) : overviewOf(room);
     const c = cam.current!;
@@ -369,19 +369,41 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       resetCam();
     }
     for (const u of Object.values(WEATHER)) if (typeof u.value === "number" && !Number.isFinite(u.value)) u.value = 0;
-    // màn đèn rọi lúc mở app: gara tối hẳn trong tích tắc là cố ý
-    if (typeof introClock === "number") { d.black = 0; return; }
-    const ctx = gl.getContext();
-    const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
-    if (w < 8 || h < 8 || ctx.isContextLost()) return;
-    if (d.buf.length < w * 4) d.buf = new Uint8Array(w * 4);
-    gl.setRenderTarget(null);
-    let mx = 0;
-    for (const fy of [0.3, 0.55, 0.8]) {
-      ctx.readPixels(0, Math.floor(h * fy), w, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, d.buf);
-      for (let i = 0; i < w * 4; i += 12) mx = Math.max(mx, d.buf[i] + d.buf[i + 1] + d.buf[i + 2]);
-      if (mx > 1) break;
+    // cả màn mở đầu (đang tải trong mây, bay vào, gara tối rồi đèn rọi) thì không canh: lúc đó máy đang
+    // tải nặng, và gara tối hẳn trong tích tắc là cố ý
+    if (introClock !== null) { d.black = 0; return; }
+    // đọc ngược KHÔNG chặn: chép 3 hàng điểm ảnh vào bộ đệm trên card đồ hoạ, lần kiểm sau (1 giây sau)
+    // mới lấy về khi card đã chép xong — đọc thẳng (readPixels) bắt CPU đứng chờ card, gây khựng / đơ
+    const ctx = gl.getContext() as WebGL2RenderingContext;
+    if (ctx.isContextLost() || typeof ctx.fenceSync !== "function") return;
+    let mx = -1;
+    if (d.sync) {
+      if (ctx.clientWaitSync(d.sync, 0, 0) === ctx.TIMEOUT_EXPIRED) return; // chưa xong, để lần sau
+      ctx.deleteSync(d.sync);
+      d.sync = null;
+      ctx.bindBuffer(ctx.PIXEL_PACK_BUFFER, d.pbo);
+      ctx.getBufferSubData(ctx.PIXEL_PACK_BUFFER, 0, d.buf, 0, d.size);
+      ctx.bindBuffer(ctx.PIXEL_PACK_BUFFER, null);
+      mx = 0;
+      for (let i = 0; i < d.size; i += 12) mx = Math.max(mx, d.buf[i] + d.buf[i + 1] + d.buf[i + 2]);
     }
+    // bắt đầu lần đọc mới
+    const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+    if (w >= 8 && h >= 8) {
+      const size = w * 4 * 3;
+      if (!d.pbo) d.pbo = ctx.createBuffer();
+      ctx.bindBuffer(ctx.PIXEL_PACK_BUFFER, d.pbo);
+      if (d.size !== size) {
+        ctx.bufferData(ctx.PIXEL_PACK_BUFFER, size, ctx.STREAM_READ);
+        d.size = size;
+        d.buf = new Uint8Array(size);
+      }
+      gl.setRenderTarget(null);
+      [0.3, 0.55, 0.8].forEach((fy, k) => ctx.readPixels(0, Math.floor(h * fy), w, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, k * w * 4));
+      ctx.bindBuffer(ctx.PIXEL_PACK_BUFFER, null);
+      d.sync = ctx.fenceSync(ctx.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+    if (mx < 0) return;
     if (mx > 1) {
       d.black = 0;
       if (!blackDog.okSince) blackDog.okSince = now;
@@ -389,7 +411,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       return;
     }
     blackDog.okSince = 0;
-    if (++d.black < 2) return;
+    if (++d.black < 3) return;
     d.black = 0;
     const lv = ++blackDog.level;
     console.warn("[màn đen] phát hiện khung hình đen, tự sửa mức", lv);
@@ -1134,7 +1156,8 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
       onCreated={({ gl }) => {
         gl.domElement.addEventListener("webglcontextlost", (e) => {
           e.preventDefault();
-          if (!gone.current) onLost("mất ngữ cảnh WebGL");
+          // khung đã bị gỡ khỏi trang (đang dựng lại) thì bỏ qua
+          if (!gone.current && gl.domElement.isConnected) onLost("mất ngữ cảnh WebGL");
         });
       }}
     >
