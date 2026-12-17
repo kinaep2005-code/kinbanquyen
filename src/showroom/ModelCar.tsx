@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { DETAIL_LAYER } from "./garage/layout";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -557,6 +558,17 @@ function normalize(src: THREE.Object3D, flip: boolean) {
   model.position.z -= center.z;
   model.position.y -= box.min.y;
   wrap.userData.size = box.getSize(new THREE.Vector3());
+  // bản nhẹ cho ảnh phản chiếu dưới sàn: mảnh nhỏ (ốc, logo, nút trong khoang lái…) chỉ camera chính vẽ,
+  // ảnh phản chiếu (mờ, nhỏ) bỏ qua — đỡ hẳn số hình phải vẽ thêm mỗi khung
+  model.updateMatrixWorld(true);
+  const sph = new THREE.Sphere();
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    sph.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+    if (sph.radius < TARGET_LENGTH * 0.035) m.layers.set(DETAIL_LAYER);
+  });
   wrap.userData.lights = findLights(model, wrap.userData.size);
   glowMaterials(model);
   return wrap;

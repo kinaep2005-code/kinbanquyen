@@ -9,6 +9,8 @@ export const PLINTH_H = 0.05;
 export const RED = new THREE.Color("#ff4655");
 /** tâm cửa kính trượt trên mặt tiền (lối ra sân vườn) */
 export const DOOR_X = 3.2;
+/** lớp chi tiết nhỏ của xe (ốc, logo, nội thất vụn): camera chính thấy, ảnh phản chiếu dưới sàn bỏ qua cho nhẹ */
+export const DETAIL_LAYER = 2;
 
 export type Room = { x0: number; x1: number; z0: number; z1: number };
 

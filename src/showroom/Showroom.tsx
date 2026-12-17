@@ -13,12 +13,13 @@ import * as THREE from "three";
 import type { GarageCar, LibraryItem } from "../library/types";
 import { addCardTexture } from "../library/covers";
 import { applyDim, room as roomLight, spotIntro } from "./garage/dim";
-import { CEIL, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
+import { CEIL, DETAIL_LAYER, dirOf, makeLayout, type Room, type Spot } from "./garage/layout";
 import { Ceiling, Floor, Glazing, Plinth, Podium, TrackingSpots, downlights, spotGainOf } from "./garage/Interior";
 import { GARDEN_LAYER, Garden } from "./garage/Garden";
 import { BODY, ceilAt, floorAt, slideMove } from "./garage/garden/collide";
 import { reportFps, usePerf } from "../lib/perf";
 import { isAppHidden } from "../lib/appHidden";
+import { warmUp } from "./warm";
 import { W as WEATHER } from "./garage/garden/weather";
 
 /*
@@ -339,7 +340,10 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     c.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
   // camera chính nhìn thấy cả lớp khu vườn (sàn gương thì tuỳ mức chất lượng)
-  useEffect(() => void camera.layers.enable(GARDEN_LAYER), [camera]);
+  useEffect(() => {
+    camera.layers.enable(GARDEN_LAYER);
+    camera.layers.enable(DETAIL_LAYER);
+  }, [camera]);
   const cam = useRef<Cam | null>(null);
   if (!cam.current) {
     const start = sel ? focusOf(sel) : overviewOf(room);
@@ -509,13 +513,7 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     let id = requestAnimationFrame(() => {
       id = requestAnimationFrame(async () => {
         try {
-          scene.traverse((o) => {
-            const m = (o as THREE.Mesh).material;
-            if (!m) return;
-            for (const x of Array.isArray(m) ? m : [m])
-              for (const v of Object.values(x)) if ((v as THREE.Texture | null)?.isTexture) gl.initTexture(v as THREE.Texture);
-          });
-          await gl.compileAsync(scene, camera);
+          await warmUp(gl, scene, camera, () => alive);
         } catch (e) {
           console.warn("Không chuẩn bị sẵn được đồ hoạ", e);
         }
@@ -527,6 +525,23 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
       cancelAnimationFrame(id);
     };
   }, [intro, warm, gardenReady, carsDone, modelCount, gl, scene, camera]);
+  // ngoài màn mở đầu (đã tắt màn mở đầu, hoặc biệt thự / xe tải xong sau đó): cũng chuẩn bị sẵn như vậy mỗi khi
+  // có thêm phần mới, để lần đầu quay camera tới chỗ đó không khựng
+  const warmedFor = useRef("");
+  useEffect(() => {
+    if (intro) return;
+    const key = `${gardenReady}|${carsDone}`;
+    if (key === warmedFor.current) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      warmedFor.current = key;
+      warmUp(gl, scene, camera, () => alive).catch((e) => console.warn("Không chuẩn bị sẵn được đồ hoạ", e));
+    }, 400);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [intro, gardenReady, carsDone, gl, scene, camera]);
   // báo tiến độ tải cho lớp chữ phía trên
   const lastProg = useRef("");
   const reportProgress = () => {
@@ -1017,8 +1032,13 @@ const FIXED_TIER = { auto: 2, high: 2, medium: 1, low: 0 } as const;
  * R3F (luôn bám theo tần số quét màn hình). Đo số khung hình thật mỗi giây; ở chế độ tự động, máy không
  * theo kịp thì hạ chất lượng, dư sức lâu thì nâng lại.
  */
-function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps: number; auto: boolean; tier: number; onTier: (t: number) => void }) {
+function FrameDriver({ active, fps, auto, tier, onTier, onScale }: { active: boolean; fps: number; auto: boolean; tier: number; onTier: (t: number) => void; onScale: (k: number) => void }) {
   const advance = useThree((s) => s.advance);
+  /** nấc độ nét đang dùng (giữ qua các lần đổi mức / bấm ra ngoài) */
+  const res = useRef({ i: 0, fails: 0 });
+  if (!auto) res.current.i = 0;
+  const onScaleRef = useRef(onScale);
+  onScaleRef.current = onScale;
   const clock = useThree((s) => s.clock);
   const invalidate = useThree((s) => s.invalidate);
   const tierRef = useRef(tier);
@@ -1036,7 +1056,6 @@ function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps
       }, 1000);
       return () => window.clearInterval(id);
     }
-    const interval = fps > 0 ? 1000 / fps : 0;
     const m = memo.current;
     let id = 0;
     let next = 0;
@@ -1049,36 +1068,131 @@ function FrameDriver({ active, fps, auto, tier, onTier }: { active: boolean; fps
     // R3F (frameloop "never") lấy thẳng mốc thời gian truyền vào làm đồng hồ: phải truyền GIÂY, không phải
     // mili-giây (trước đây truyền mili-giây → mọi chuyển động nhanh gấp ~1000 lần, đi dạo / bay vọt đi)
     clock.elapsedTime = performance.now() / 1000;
+
+    // --- nhịp khung hình ---
+    // tần số quét màn hình: trung vị khoảng cách giữa các lần trình duyệt gọi vẽ
+    const rafGaps: number[] = [];
+    let lastRaf = 0;
+    let refresh = 1000 / 60;
+    // màn tần số cao (≥ 90 khung/giây): bắt đầu ở NỬA nhịp, êm 120 khung liền mới lên đủ nhịp. Máy không giữ
+    // nổi nhịp cao thì khung nhanh khung chậm xen kẽ — nhìn giật hơn hẳn một nhịp thấp nhưng đều.
+    let half = true;
+    let calm = 0;
+    let lastDraw = 0;
+    let janks = 0;
+    let drawnInWin = 0;
+    const want = () => (fps > 0 ? Math.max(1000 / fps, refresh * 0.98) : refresh); // ms / khung mong muốn
+    const step = () => (half && 1000 / want() >= 90 ? want() * 2 : want());
+
+    // --- độ nét tự hạ có kiểm chứng (chỉ ở chế độ chất lượng tự động) ---
+    // khung trễ +2, khung đúng hẹn −1; điểm cao thì hạ độ nét một nấc, đo lại: không nhanh hơn rõ thì trả độ nét
+    // cũ (vấn đề không nằm ở số điểm ảnh, giữ hình nét); thử hỏng vài lần thì thôi
+    const SCALES = [1, 0.82, 0.68];
+    const r = res.current;
+    const applyScale = () => onScaleRef.current(SCALES[r.i]);
+    applyScale();
+    let late = 0;
+    let onTime = 0;
+    let probe: { from: number; before: number; sum: number; n: number; up: boolean } | null = null;
+    let gapSum = 0;
+    let gapN = 0;
+
     const loop = (t: number) => {
       id = requestAnimationFrame(loop);
       rafs++;
-      if (interval) {
+      if (lastRaf) {
+        rafGaps.push(t - lastRaf);
+        if (rafGaps.length > 40) rafGaps.shift();
+        if (rafGaps.length >= 20 && rafs % 20 === 0) refresh = [...rafGaps].sort((a, b) => a - b)[rafGaps.length >> 1];
+      }
+      lastRaf = t;
+      const iv = step();
+      if (iv > refresh * 1.02) {
         if (t + 1 < next) return;
-        next += interval;
+        next += iv;
         if (next < t) next = t;
       }
       advance(t / 1000);
       frames++;
+      drawnInWin++;
+      // đo khoảng cách giữa hai khung vẽ thật
+      if (lastDraw) {
+        const gap = t - lastDraw;
+        const isLate = gap > iv * 1.5;
+        if (half) {
+          calm = isLate ? 0 : calm + 1;
+          if (calm >= 120) {
+            half = false;
+            calm = 0;
+          }
+        } else if (isLate) janks++;
+        gapSum += gap;
+        gapN++;
+        if (auto && t >= settleUntil) {
+          late = isLate ? late + 2 : Math.max(0, late - 1);
+          onTime = isLate ? 0 : onTime + 1;
+          if (probe) {
+            probe.sum += gap;
+            probe.n++;
+            if (probe.n >= 90) {
+              const after = probe.sum / probe.n;
+              // hạ nét mà không nhanh hơn ít nhất 8% → trả lại; nâng nét mà chậm đi rõ → hạ lại
+              if (!probe.up && after > probe.before * 0.92) {
+                r.i = probe.from;
+                r.fails++;
+                applyScale();
+              } else if (probe.up && after > probe.before * 1.15) {
+                r.i = probe.from;
+                applyScale();
+              }
+              probe = null;
+              late = 0;
+              onTime = 0;
+            }
+          } else if (late > 40 && r.i < SCALES.length - 1 && r.fails < 3) {
+            probe = { from: r.i, before: gapSum / Math.max(1, gapN), sum: 0, n: 0, up: false };
+            r.i++;
+            applyScale();
+          } else if (onTime > 900 && r.i > 0) {
+            // êm lâu rồi: thử lấy lại độ nét
+            probe = { from: r.i, before: gapSum / Math.max(1, gapN), sum: 0, n: 0, up: true };
+            r.i--;
+            applyScale();
+            onTime = 0;
+          }
+        }
+      }
+      lastDraw = t;
       if (t - win < 1000) return;
       const sec = (t - win) / 1000;
       const got = frames / sec;
       m.peakRaf = Math.max(m.peakRaf, rafs / sec);
+      // đủ nhịp mà khung trễ quá 10% suốt một giây: quay về nửa nhịp, phải êm lại 120 khung
+      if (!half && janks > drawnInWin * 0.1) {
+        half = true;
+        calm = 0;
+      }
+      janks = 0;
+      drawnInWin = 0;
+      gapSum = 0;
+      gapN = 0;
       frames = rafs = 0;
       win = t;
       reportFps(Math.round(got));
       if (!auto || t < settleUntil) return;
-      // mục tiêu: nhịp đặt sẵn, nhưng không quá tần số quét màn hình (khi không tắt được đồng bộ dọc)
-      const goal = Math.min(interval ? fps : 144, m.peakRaf * 0.98);
+      // mục tiêu: nhịp đang chạy (nửa nhịp khi máy chưa êm), không quá tần số quét màn hình
+      const goal = Math.min(1000 / step(), m.peakRaf * 0.98);
       const T = tierRef.current;
       slow = got < goal * 0.88 ? slow + 1 : 0;
       fast = got >= goal * 0.97 ? fast + 1 : 0;
-      if (slow >= 3 && T > 0) {
+      // đã hạ hết độ nét mà vẫn chậm mới hạ cả mức chất lượng (tắt bớt hiệu ứng)
+      if (slow >= 3 && T > 0 && (r.i === SCALES.length - 1 || r.fails >= 3)) {
         // vừa nâng lên mức này mà lại tụt ngay → máy không kham nổi, thôi không thử lại
         if (t - m.raisedAt < 20000) m.banned[T] = true;
         onTierRef.current(T - 1);
         slow = fast = 0;
         settleUntil = t + 3000;
-      } else if (fast >= 10 && T < 2 && !m.banned[T + 1]) {
+      } else if (fast >= 10 && T < 2 && !half && r.i === 0 && !m.banned[T + 1]) {
         m.raisedAt = t;
         onTierRef.current(T + 1);
         slow = fast = 0;
@@ -1138,6 +1252,9 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
   const auto = perf.quality === "auto";
   const tierN = auto ? autoTier : FIXED_TIER[perf.quality];
   const tier = TIERS[tierN];
+  // độ nét tự hạ (FrameDriver đo và quyết), đặt qua prop dpr để Canvas không ghi đè lại
+  const [resK, setResK] = useState(1);
+  const dpr = Math.max(0.5, Math.min(typeof window === "undefined" ? 1 : window.devicePixelRatio || 1, tier.dpr) * (auto ? resK : 1));
   // khung 3D cũ bị gỡ (lúc dựng lại) cũng phát "mất ngữ cảnh": bỏ qua, chỉ tính khi khung đang dùng
   const gone = useRef(false);
   useEffect(() => {
@@ -1148,7 +1265,7 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
     <Canvas
       className="showroom-canvas"
       frameloop={active ? "never" : "demand"}
-      dpr={[1, tier.dpr]}
+      dpr={dpr}
       shadows={{ type: THREE.PCFShadowMap }}
       // preserveDrawingBuffer: giữ khung hình cuối trên màn hình khi ngừng vẽ (bấm ra ngoài app) thay vì màn đen
       gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: true }}
@@ -1161,7 +1278,7 @@ function ShowroomCanvas({ onLost, ...props }: Props & { onLost: (why: unknown) =
         });
       }}
     >
-      <FrameDriver active={active} fps={perf.fps} auto={auto} tier={tierN} onTier={setAutoTier} />
+      <FrameDriver active={active} fps={perf.fps} auto={auto} tier={tierN} onTier={setAutoTier} onScale={setResK} />
       <Scene {...props} tier={tier} onRebuild={onLost} />
     </Canvas>
   );
