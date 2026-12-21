@@ -43,7 +43,19 @@ node "$HERE/lib/compose.cjs" "$HERE/cockpit/layout.html" "$HERE/cockpit/config.j
 python3 "$HERE/lib/sfx.py" "$OUT/cut/frames.json" "$OUT/sfx.wav" bmw  # tiếng BMW M4 Competition (xe bục giữa)
 
 # 5. xuất mp4 (H.264 High, 1080x1920, 60 fps, AAC 48 kHz) — hợp TikTok, Reels, YouTube Shorts
+#    bản chỉ có tiếng hiệu ứng: cockpit-9x16-60fps-khong-nhac.mp4
 ffmpeg -v error -y -framerate 60 -i "$OUT/comp/%04d.png" -i "$OUT/sfx.wav" \
   -c:v libx264 -preset slow -crf 16 -maxrate 24M -bufsize 48M -pix_fmt yuv420p -profile:v high -level 4.2 \
-  -r 60 -g 120 -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart "$OUT/cockpit-9x16-60fps.mp4"
+  -r 60 -g 120 -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart "$OUT/cockpit-9x16-60fps-khong-nhac.mp4"
+
+# 6. nhạc nền (nếu có file): MUSIC=đường/dẫn/nhạc.mp3 MUSIC_START=giây ./make-cockpit.sh --ghep
+#    mặc định promo/out/assets/music/nhac.mp4, lấy từ đầu bài
+MUSIC="${MUSIC:-$OUT/assets/music/nhac.mp4}"
+if [ -s "$MUSIC" ]; then
+  python3 "$HERE/lib/music.py" "$OUT/cut/frames.json" "$OUT/sfx.wav" "$MUSIC" "$OUT/mix.wav" "${MUSIC_START:-0}"
+  ffmpeg -v error -y -i "$OUT/cockpit-9x16-60fps-khong-nhac.mp4" -i "$OUT/mix.wav" -map 0:v -map 1:a \
+    -c:v copy -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart "$OUT/cockpit-9x16-60fps.mp4"
+else
+  cp "$OUT/cockpit-9x16-60fps-khong-nhac.mp4" "$OUT/cockpit-9x16-60fps.mp4"
+fi
 echo "xong: $OUT/cockpit-9x16-60fps.mp4"
