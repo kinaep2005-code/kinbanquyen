@@ -49,9 +49,9 @@ ffmpeg -v error -y -framerate 60 -i "$OUT/comp/%04d.png" -i "$OUT/sfx.wav" \
   -r 60 -g 120 -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart "$OUT/cockpit-9x16-60fps-khong-nhac.mp4"
 
 # 6. nhạc nền (nếu có file): MUSIC=đường/dẫn/nhạc.mp3 MUSIC_START=giây ./make-cockpit.sh --ghep
-#    mặc định promo/out/assets/music/nhac.mp4, lấy từ đầu bài
-MUSIC="${MUSIC:-$OUT/assets/music/nhac.mp4}"
-if [ -s "$MUSIC" ]; then
+#    mặc định: file đầu tiên trong promo/out/assets/music/, lấy từ đầu bài
+MUSIC="${MUSIC:-$(ls "$OUT"/assets/music/* 2>/dev/null | head -1)}"
+if [ -n "$MUSIC" ] && [ -s "$MUSIC" ]; then
   python3 "$HERE/lib/music.py" "$OUT/cut/frames.json" "$OUT/sfx.wav" "$MUSIC" "$OUT/mix.wav" "${MUSIC_START:-0}"
   ffmpeg -v error -y -i "$OUT/cockpit-9x16-60fps-khong-nhac.mp4" -i "$OUT/mix.wav" -map 0:v -map 1:a \
     -c:v copy -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart "$OUT/cockpit-9x16-60fps.mp4"

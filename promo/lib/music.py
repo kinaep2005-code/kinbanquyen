@@ -1,5 +1,5 @@
 """Trộn nhạc nền vào tiếng hiệu ứng: lấy đoạn nhạc từ giây <start>, hạ nhạc xuống (ducking) lúc nổ máy và lúc
-bấm CHƠI cho nghe rõ tiếng xe, nhạc tắt dần ở cuối video.
+bấm CHƠI cho nghe rõ tiếng xe, nhạc tắt dần ở cuối video. Bài nào cũng được cân về cùng độ to.
 Đoạn bay mở đầu tắt tiếng gió (chỉ còn nhạc), từ màn đèn rọi tiếng xe mới vào.
 Dùng: python3 music.py <frames.json> <sfx.wav> <file nhạc (mp3/mp4/...)> <ra.wav> [start giây = 0] [nhạc dB = 0]"""
 import json, subprocess, sys, wave
@@ -22,6 +22,9 @@ raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(START), '-i', MUSIC, '
                       '-f', 's16le', '-ac', '2', '-ar', str(SR), '-'], check=True, capture_output=True).stdout
 mus = np.frombuffer(raw, np.int16).reshape(-1, 2) / 32768.0
 mus = np.pad(mus, ((0, max(0, L - len(mus))), (0, 0)))[:L]
+# cân âm lượng nhạc: đoạn dùng trong video về cùng độ to (RMS -13 dBFS) dù bài gốc to hay nhỏ
+seg = mus[:int(VID * SR)].mean(1)
+mus *= 10 ** (-13 / 20) / max(1e-6, float(np.sqrt(np.mean(seg ** 2))))
 
 t = np.arange(L) / SR
 # hạ nhạc 3 dB quanh tiếng nổ máy (màn đèn rọi) và tiếng rồ ga (bấm CHƠI), lên xuống êm
@@ -37,7 +40,7 @@ fade = np.clip(t / 0.03, 0, 1) * np.clip((VID - t) / 0.8, 0, 1)
 intro = at(J['introAt'])
 sfx_k = 0.06 + 0.94 * np.clip((t - intro) / 0.25, 0, 1)
 mix = sfx * (0.5 * sfx_k)[:, None] + mus * (GAIN * duck * fade)[:, None]
-mix = np.tanh(mix * 1.1) / np.tanh(1.1)
+mix = np.tanh(mix * 1.3) / np.tanh(1.3)
 mix *= 0.89 / max(1e-6, np.abs(mix).max())
 with wave.open(OUT, 'w') as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((mix * 32767).astype(np.int16).tobytes())
