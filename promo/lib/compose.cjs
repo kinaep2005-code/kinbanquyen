@@ -1,4 +1,4 @@
-// Ghép khung 1080x1920: bố cục (layout.html) + 2 khung hình quay (clay ở trên, real ở dưới) + chữ theo đoạn.
+// Ghép khung 1080x1920: bố cục (layout.html) + 2 khung hình quay (clay ở trên, real ở dưới).
 // Dùng: node compose.cjs <layout.html> <config.json> <thư mục cut> <thư mục ra> [khung,khung,...]
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -14,19 +14,16 @@ const fontCss = [600, 700, 800].map((w) =>
 (async () => {
   const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const J = JSON.parse(fs.readFileSync(path.join(cut, 'frames.json'), 'utf8'));
-  const tags = J.frames.map((f) => f.tag);
-  const total = tags.length;
-  // mỗi chú thích bắt đầu ở khung đầu tiên của đoạn tương ứng; chú thích đầu hiện sẵn ngay khung 0
-  const caps = cfg.captions.map((c, k) => ({ ...c, from: k === 0 ? 0 : Math.max(0, tags.indexOf(c.tag)), instant: k === 0 }));
+  const total = J.frames.length;
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1080, height: 1920 } });
   await p.goto('file://' + layout);
   await p.addStyleTag({ content: fontCss });
   await p.evaluate(() => document.fonts.ready);
-  await p.evaluate(({ cut, total, caps, text }) => {
+  await p.evaluate(({ cut, total, text }) => {
     const pad = (i) => String(i).padStart(4, '0');
-    window.setup({ total, caps, flashes: [], text, clay: (f) => `file://${cut}/clay/${pad(f)}.jpg`, real: (f) => `file://${cut}/real/${pad(f)}.jpg` });
-  }, { cut, total, caps, text: cfg.text });
+    window.setup({ total, flashes: [], text, clay: (f) => `file://${cut}/clay/${pad(f)}.jpg`, real: (f) => `file://${cut}/real/${pad(f)}.jpg` });
+  }, { cut, total, text: cfg.text });
   await p.evaluate(() => document.fonts.ready);
   const list = only ? only.split(',').map(Number) : [...Array(total).keys()];
   const t0 = Date.now();

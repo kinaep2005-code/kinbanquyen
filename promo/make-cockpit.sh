@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Làm video giới thiệu Cockpit 9:16, 60 khung/giây. Kết quả: promo/out/cockpit-9x16-60fps.mp4
 # Cần: Node, Python 3 (numpy, pillow), ffmpeg, Playwright + Chromium, Mesa (libegl-mesa0) để dựng hình bằng CPU.
-# Mất khoảng 35–45 phút trên máy 4 nhân (dựng 2 lượt ~730 khung bằng CPU).
+# Mất khoảng 40–50 phút trên máy 4 nhân (dựng 2 lượt ~730 khung bằng CPU).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 OUT="$HERE/out"
 mkdir -p "$OUT/assets"
 
-# mẫu xe 3D (Khronos glTF Sample Assets, CC BY 4.0 — ghi công ở chân video)
-GLB="$OUT/assets/CarConcept.glb"
-[ -s "$GLB" ] || curl -fsSL -o "$GLB" https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CarConcept/glTF-Binary/CarConcept.glb
+# mẫu xe 3D của bạn (.glb, xem danh sách CARS trong cockpit/capture.cjs): chép vào promo/out/assets/cars
+CARS_DIR="${CARS_DIR:-$OUT/assets/cars}"
+for f in porsche_911_gt3rs bmw_m4_competition audi_r8 bmw_m4_gt3 porsche_718_spyder; do
+  [ -s "$CARS_DIR/$f.glb" ] || { echo "thiếu mẫu xe: $CARS_DIR/$f.glb"; exit 1; }
+done
+export CARS_DIR
 
 # app ở chế độ trình duyệt (dữ liệu mẫu)
 [ -d "$ROOT/node_modules" ] || (cd "$ROOT" && npm ci --no-audit --no-fund)
@@ -34,7 +37,7 @@ wait $P1; wait $P2; echo
 python3 "$HERE/lib/trim.py" "$OUT/cap" "$OUT/cut"
 rm -rf "$OUT/comp"
 node "$HERE/lib/compose.cjs" "$HERE/cockpit/layout.html" "$HERE/cockpit/config.json" "$OUT/cut" "$OUT/comp"
-python3 "$HERE/lib/sfx.py" "$OUT/cut/frames.json" "$OUT/sfx.wav"
+python3 "$HERE/lib/sfx.py" "$OUT/cut/frames.json" "$OUT/sfx.wav" bmw  # tiếng BMW M4 Competition (xe bục giữa)
 
 # 5. xuất mp4 (H.264 High, 1080x1920, 60 fps, AAC 48 kHz) — hợp TikTok, Reels, YouTube Shorts
 ffmpeg -v error -y -framerate 60 -i "$OUT/comp/%04d.png" -i "$OUT/sfx.wav" \

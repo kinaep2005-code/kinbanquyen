@@ -12,12 +12,24 @@ const B = require('../lib/browser.cjs');
 const MODE = process.argv[2];
 const OUT = path.resolve(process.argv[3] || path.join(__dirname, '../out/cap'));
 if (!['real', 'clay'].includes(MODE)) throw new Error('usage: node capture.cjs <real|clay> [outDir]');
-const GLB = path.resolve(__dirname, '../out/assets/CarConcept.glb');
+// mẫu xe 3D của bạn (file .glb), đặt trong promo/out/assets/cars (hoặc CARS_DIR=...)
+const CARS_DIR = path.resolve(process.env.CARS_DIR || path.join(__dirname, '../out/assets/cars'));
+const CARS = [
+  { id: 'car-911', file: 'porsche_911_gt3rs.glb', name: 'Porsche 911 GT3 RS' },
+  { id: 'car-m4c', file: 'bmw_m4_competition.glb', name: 'BMW M4 Competition' },
+  { id: 'car-r8', file: 'audi_r8.glb', name: 'Audi R8' },
+  { id: 'car-m4gt3', file: 'bmw_m4_gt3.glb', name: 'BMW M4 GT3' },
+  { id: 'car-718', file: 'porsche_718_spyder.glb', name: 'Porsche 718 Spyder' },
+];
 const FR = 1000 / 60;
 const MAX = +process.env.MAX_FRAMES || Infinity; // thử nhanh: dừng sau N khung
 const K = 1.4; // px CSS trên mỗi px ảnh ra (cửa sổ 1400 px CSS, ảnh 1000 px)
 
-// thư viện mẫu: Valorant (bục giữa) dùng mẫu xe 3D thật, còn lại là xe tự dựng của app
+// cửa sổ app 1400x924 px CSS, ảnh ra 1000x660 (đúng khung trong video)
+const VW = 1400, VH = 924;
+const DIAG = !!process.env.DIAG; // ghi thêm số liệu từng khung (tìm lỗi nháy)
+
+// thư viện mẫu: Valorant (bục giữa) và 4 game khác, mỗi game một mẫu xe của bạn
 const now = Date.now();
 const storage = {
   'cockpit.perf': { fps: 60, quality: 'medium', showFps: false },
@@ -26,23 +38,22 @@ const storage = {
   'cockpit.intro': true,
   'cockpit.sfx': false,
   'cockpit.scanPrompted': true,
-  'cockpit.garage': [{ id: 'car-cc', name: 'Concept Car', path: '/promo-assets/CarConcept.glb', addedAt: 1 }],
+  'cockpit.garage': CARS.map((c, k) => ({ id: c.id, name: c.name, path: `/promo-assets/cars/${c.file}`, addedAt: k + 1 })),
   'cockpit.library': [
-    { id: 'd1', name: 'Valorant', path: 'C:\\Riot Games\\VALORANT.exe', type: 'game', addedAt: 1, lastLaunched: now - 3600e3, car: 'car-cc' },
-    { id: 'd3', name: 'GTA V', path: 'C:\\Games\\GTA5.exe', type: 'game', addedAt: 3, lastLaunched: now - 86400e3, color: '#f2c200' },
-    { id: 'd5', name: 'Forza Horizon 5', path: 'C:\\Games\\ForzaHorizon5.exe', type: 'game', addedAt: 5, color: '#1d4ed8' },
-    { id: 'd2', name: 'Counter-Strike 2', path: 'C:\\Steam\\cs2.exe', type: 'game', addedAt: 2, color: '#111111' },
-    { id: 'd4', name: 'Liên Minh Huyền Thoại', path: 'C:\\Riot Games\\LeagueClient.exe', type: 'game', addedAt: 4, color: '#e5e7eb' },
-    { id: 'd6', name: 'Discord', path: 'C:\\Discord\\Discord.exe', type: 'app', addedAt: 6, color: '#5865f2' },
-    { id: 'd7', name: 'OBS Studio', path: 'C:\\OBS\\obs64.exe', type: 'app', addedAt: 7, color: '#3f3f46' },
+    { id: 'd1', name: 'Valorant', path: 'C:\\Riot Games\\VALORANT.exe', type: 'game', addedAt: 1, lastLaunched: now - 3600e3, car: 'car-m4c' },
+    { id: 'd3', name: 'GTA V', path: 'C:\\Games\\GTA5.exe', type: 'game', addedAt: 3, lastLaunched: now - 86400e3, car: 'car-911' },
+    { id: 'd5', name: 'Forza Horizon 5', path: 'C:\\Games\\ForzaHorizon5.exe', type: 'game', addedAt: 5, car: 'car-r8' },
+    { id: 'd2', name: 'Counter-Strike 2', path: 'C:\\Steam\\cs2.exe', type: 'game', addedAt: 2, car: 'car-m4gt3' },
+    { id: 'd4', name: 'Liên Minh Huyền Thoại', path: 'C:\\Riot Games\\LeagueClient.exe', type: 'game', addedAt: 4, car: 'car-718' },
   ],
 };
 
 (async () => {
   fs.mkdirSync(path.join(OUT, MODE), { recursive: true });
   const { browser, page } = await B.open({
+    w: VW, h: VH,
     storage,
-    routes: { '**/promo-assets/CarConcept.glb': GLB },
+    routes: Object.fromEntries(CARS.map((c) => [`**/promo-assets/cars/${c.file}`, path.join(CARS_DIR, c.file)])),
     css: '.hint,.intro-skip{visibility:hidden !important}',
   });
   const prog = (s) => fs.writeFileSync(path.join(OUT, `progress-${MODE}.txt`), s);
@@ -73,17 +84,30 @@ const storage = {
 
   const frames = [];
   let i = 0, fixes = 0;
+  const diag = () => page.evaluate(() => {
+    const st = window.__st(), sc = st.scene, gl = st.gl;
+    let lights = 0, env = 0, n = 0;
+    sc.traverse((o) => {
+      if (o.isLight && o.visible) lights += o.intensity;
+      const m = o.material;
+      if (o.isMesh && m && !Array.isArray(m) && m.isMeshStandardMaterial && m.envMap) { env += m.envMapIntensity; n++; }
+    });
+    return { lum: window.__lum(), lights: +lights.toFixed(3), envI: +sc.environmentIntensity.toFixed(4), matEnv: n ? +(env / n).toFixed(4) : 0,
+      envId: sc.environment?.uuid?.slice(0, 6), progs: gl.info.programs?.length, calls: gl.info.render.calls, tm: gl.toneMapping };
+  });
   const shot = async (tag) => {
     // khung đen lẻ (NaN loé lên trong bộ hậu kỳ): vẽ lại đúng thời điểm đó, tối đa 2 lần
+    let fixed = 0;
     if (tag !== 'fly' || i > 20) {
       for (let r = 0; r < 2; r++) {
         if ((await page.evaluate(() => window.__lum())) > 1.5) break;
-        fixes++;
+        fixes++; fixed++;
         await page.evaluate(() => { if (window.__clayOn) window.__clay(true); window.__st().advance(__vt.t / 1000); });
       }
     }
     await page.screenshot({ path: path.join(OUT, MODE, `${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 93 });
-    frames.push({ i, t: await B.vnow(page), tag });
+    frames.push({ i, t: await B.vnow(page), tag, ...(DIAG ? { fixed, ...(await diag()) } : {}) });
+    if (DIAG) fs.writeFileSync(path.join(OUT, `frames-${MODE}.json`), JSON.stringify({ flyAt, frames }));
     i++;
     if (i >= MAX) throw Object.assign(new Error('MAX_FRAMES'), { stop: true });
     if (i % 10 === 0) prog(`${i} ${tag} sửa-đen=${fixes} ${new Date().toISOString()}`);
@@ -118,9 +142,9 @@ const storage = {
   // 4. bấm CHƠI
   await page.mouse.move(68 * K, 527 * K);
   await step(FR); await shot('orbit');
-  // lượt clay ẩn giao diện (visibility) nên nút không nhận chuột: bấm Enter (cùng lệnh mở game đang chọn)
-  if (MODE === 'clay') await page.keyboard.press('Enter');
-  else { await page.mouse.down(); await page.mouse.up(); }
+  // bấm Enter (= nút CHƠI của game đang chọn); lượt clay ẩn giao diện nên không bấm chuột vào nút được,
+  // hai lượt cùng dùng phím để giống hệt nhau
+  await page.keyboard.press('Enter');
   const launchT = await B.vnow(page);
   for (let j = 0; j < 236; j++) { await step(FR); await shot('launch'); }
 

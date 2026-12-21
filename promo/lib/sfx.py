@@ -1,11 +1,11 @@
 """Dựng tiếng cho video từ frames.json (mốc thời gian ảo của từng khung → giây trong video):
 gió lúc bay, tiếng "cạch" đèn bật, tiếng nổ máy / rồ ga thu thật có sẵn trong app (public/sounds).
-Dùng: python3 sfx.py <frames.json> <ra.wav>"""
+Dùng: python3 sfx.py <frames.json> <ra.wav> [bộ tiếng: bmw | 911 | r8 | m4, mặc định bmw = xe ở bục giữa]"""
 import json, os, subprocess, sys, wave
 import numpy as np
 SOUNDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'sounds')
 SR = 48000
-J = json.load(open(sys.argv[1])); OUT = sys.argv[2]
+J = json.load(open(sys.argv[1])); OUT = sys.argv[2]; CAR = sys.argv[3] if len(sys.argv) > 3 else 'bmw'
 fr = J['frames']; N = len(fr); DUR = N / 60 + 0.25
 vt = np.array([f['t'] for f in fr]); ot = np.arange(N) / 60
 def at(v):  # virtual ms -> output seconds
@@ -54,7 +54,7 @@ def clunk(i, big=False):
     hum = tone(100, 100, 0.5) * env(int(0.5 * SR), 0.01, 0.25); c[1900:1900 + len(hum)] += hum * 0.03
     return c * (2.2 if big else 1.6)
 ia = J['introAt']
-start = wav('m4-no-may.mp3'); add(start, at(ia + 350) - 0.05, 0.95)
+start = wav(f'{CAR}-no-may.mp3'); add(start, at(ia + 350) - 0.05, 0.95)
 add(clunk(0, True), at(ia + 1150), 1.0)
 for i, ms in enumerate([2450, 2750, 3050]): add(clunk(i), at(ia + ms), 0.9, pan=(-0.25, 0.25, 0)[i])
 # 3) orbit: soft whoosh following the drag
@@ -67,7 +67,7 @@ add(np.stack([s3 * np.linspace(0.4, 1, n3), s3 * np.linspace(1, 0.4, n3)], 1), t
 # 4) launch: button click, rev (real recording), low boom
 tl = at(J['launchT'])
 ck = tone(950, 480, 0.05, 'tri') * env(int(0.05 * SR), 0.001, 0.02); add(ck, tl, 0.25)
-rev = wav('m4-ro-ga.mp3'); add(rev, tl + 0.04, 1.0)
+rev = wav(f'{CAR}-ro-ga.mp3'); add(rev, tl + 0.04, 1.0)
 boom = tone(70, 38, 1.4) * env(int(1.4 * SR), 0.005, 0.45); add(boom, tl + 0.08, 0.45)
 # riser into the launch
 n4 = int(0.9 * SR); r4 = band(rng.standard_normal(n4), 600, 5000) * (np.arange(n4) / n4) ** 2.2

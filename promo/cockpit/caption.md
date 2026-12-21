@@ -18,7 +18,7 @@ Link tải ở bio 👆
 
 #gaming #pcgaming #gamingsetup #launcher #3d #threejs #indiedev #valorant #xuhuong #fyp
 
-Xe 3D trong video: Car Concept – Eric Chadwick / Darmstadt Graphics Group (CC BY 4.0)
+Xe 3D trong video: (ghi công tác giả các mẫu xe ở đây)
 
 ## Ghi chú khi đăng
 

@@ -11,18 +11,18 @@ Kết quả: `promo/out/cockpit-9x16-60fps.mp4` (~12 giây). Thư mục `promo/o
 
 ## Video Cockpit gồm gì
 
-Một cảnh quay liền mạch, 4 đoạn, mỗi đoạn một dòng chữ:
+Một cảnh quay liền mạch, 4 đoạn (không chữ chú thích):
 
 1. **Bay vào biệt thự**: lướt qua hồ bơi, vào gara (màn mở đầu thật của app, tua nhanh)
 2. **Đèn rọi bật, xe nổ máy**: gara tối, đèn rọi, đèn phòng bật từng dãy
 3. **Kéo chuột xoay 360°**: kéo chuột trên sàn, camera xoay quanh xe
 4. **Bấm CHƠI là nổ máy**: xe quay đầu, đèn pha, camera lao vào, viền phim
 
-Bố cục: khung trên là **mô hình 3D** (cùng cảnh, vật liệu đất sét trắng), khung dưới là **app thật** có giao diện.
+Bố cục: khung trên là **mô hình 3D** (cùng cảnh, vật liệu đất sét trắng), khung dưới là **app** thật có giao diện.
 
 ## Sửa chữ, tên tài khoản, lời kêu gọi
 
-Sửa `cockpit/config.json` (tag, @tên, tiêu đề, nhãn 2 khung, chú thích từng đoạn, sticker, chân trang)
+Sửa `cockpit/config.json` (tag, @tên, tiêu đề, nhãn 2 khung, sticker, chân trang)
 rồi chỉ cần ghép lại, không phải quay lại:
 
 ```bash
@@ -39,12 +39,13 @@ và chạy lại bước xuất mp4 (dòng `ffmpeg` cuối `make-cockpit.sh`).
 - `lib/browser.cjs`: mở app, dựng hình bằng Mesa llvmpipe (dùng mọi nhân CPU), chế độ đất sét, đo khung đen.
 - `cockpit/capture.cjs`: kịch bản quay (tốc độ từng đoạn, thao tác chuột). Chạy 2 lượt song song: `real` và `clay`.
 - `lib/trim.py` → `lib/compose.cjs` (+ `cockpit/layout.html`) → `lib/sfx.py` (gió, tiếng đèn, tiếng nổ máy /
-  rồ ga thu thật trong `public/sounds`) → `ffmpeg`.
+  rồ ga thu thật trong `public/sounds`, bộ tiếng BMW của xe bục giữa) → `ffmpeg`.
 
 Video chỉ có tiếng hiệu ứng, không có nhạc nền: thêm nhạc đang thịnh hành ngay trên TikTok / Reels sẽ được đề xuất tốt hơn.
 
 ## Mẫu xe
 
-Xe ở bục giữa là **Car Concept** (Khronos glTF Sample Assets, Eric Chadwick / Darmstadt Graphics Group,
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), tự tải về khi chạy. Giấy phép yêu cầu ghi công:
-đã có ở chân video, nên ghi thêm trong phần mô tả bài đăng.
+Video dùng 5 mẫu xe 3D của bạn (`.glb`), chép vào `promo/out/assets/cars/` trước khi chạy:
+`bmw_m4_competition.glb` (bục giữa), `porsche_911_gt3rs.glb`, `audi_r8.glb`, `bmw_m4_gt3.glb`, `porsche_718_spyder.glb`.
+Đổi xe / game nào đứng ở đâu: sửa `CARS` và `cockpit.library` trong `cockpit/capture.cjs`.
+Video không ghi công trong hình: ghi công tác giả các mẫu xe trong phần mô tả bài đăng.
