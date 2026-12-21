@@ -1,24 +1,25 @@
-# Nội dung đăng kèm video Cockpit
+# Nội dung đăng kèm video Cockpit (tiếng Anh)
 
 ## Tiêu đề / dòng đầu (YouTube Shorts dùng làm tiêu đề)
 
-Launcher game nhưng là showroom siêu xe 3D 🏎️
+Game launcher × 3D supercar showroom in a dream villa 🏎️
 
 ## Mô tả (TikTok / Reels / Shorts)
 
-Mình tự làm launcher game kiểu showroom 3D: mỗi game là một chiếc siêu xe trên bục xoay 🏎️
-Mở app là bay qua hồ bơi vào gara, đèn rọi bật, bấm CHƠI là nổ máy rồi vào game 🔥
+What if your game launcher lived inside your dream villa? 🏡
+Cockpit opens with a night flight over the pool and into a private glass garage. The spotlights snap on one by one, an engine roars to life, and every game you own is waiting on its own podium as a supercar 🏎️
+Drag to walk around it, hit PLAY, and the headlights flare as the camera rushes in and your game launches 🔥
 
-✅ Tự quét game Steam, Epic, Riot, Battle.net
-✅ Nhập mẫu xe 3D (.glb) của riêng bạn, tiếng pô thu thật
-✅ Lưu nhiều tài khoản Riot, bấm CHƠI là tự đăng nhập
-✅ Miễn phí, chạy trên Windows
+✅ Auto-scans your Steam, Epic, Riot & Battle.net games
+✅ Import your own 3D car models (.glb), with real recorded engine sounds
+✅ Save multiple Riot accounts, hit PLAY and you're logged in automatically
+✅ Free, runs on Windows
 
-Comment "code" để nhận link tải 👇
+Comment "code" and I'll send you the download link 👇
 
-#gaming #pcgaming #gamingsetup #launcher #3d #threejs #indiedev #valorant #xuhuong #fyp
+#gaming #pcgaming #gamingsetup #launcher #3d #threejs #indiedev #valorant #trending #fyp
 
-Xe 3D trong video: (ghi công tác giả các mẫu xe ở đây)
+3D cars in this video: (credit the model authors here)
 
 ## Ghi chú khi đăng
 
