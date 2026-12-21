@@ -22,18 +22,18 @@ raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(START), '-i', MUSIC, '
                       '-f', 's16le', '-ac', '2', '-ar', str(SR), '-'], check=True, capture_output=True).stdout
 mus = np.frombuffer(raw, np.int16).reshape(-1, 2) / 32768.0
 mus = np.pad(mus, ((0, max(0, L - len(mus))), (0, 0)))[:L]
-# cân âm lượng nhạc: đoạn dùng trong video về cùng độ to (RMS -13 dBFS) dù bài gốc to hay nhỏ
+# cân âm lượng nhạc: đoạn dùng trong video về cùng độ to (RMS -16 dBFS) dù bài gốc to hay nhỏ
 seg = mus[:int(VID * SR)].mean(1)
-mus *= 10 ** (-13 / 20) / max(1e-6, float(np.sqrt(np.mean(seg ** 2))))
+mus *= 10 ** (-16 / 20) / max(1e-6, float(np.sqrt(np.mean(seg ** 2))))
 
 t = np.arange(L) / SR
-# hạ nhạc 3 dB quanh tiếng nổ máy (màn đèn rọi) và tiếng rồ ga (bấm CHƠI), lên xuống êm
-def dip(t0, t1, db=-3.0, a=0.25, r=0.6):
+# hạ nhạc quanh tiếng nổ máy (màn đèn rọi, 6 dB) và tiếng rồ ga (bấm CHƠI, 8 dB), lên xuống êm
+def dip(t0, t1, db=-6.0, a=0.25, r=0.6):
     k = np.clip((t - (t0 - a)) / a, 0, 1) * np.clip(((t1 + r) - t) / r, 0, 1)
     return 1 + (10 ** (db / 20) - 1) * k
 engine = at(J['introAt'] + 350)
 launch = at(J['launchT'])
-duck = dip(engine - 0.05, engine + 1.3) * dip(launch, launch + 1.8)
+duck = dip(engine - 0.05, engine + 1.3) * dip(launch, launch + 2.0, -8.0)
 # vào nhạc không bị "tách", tắt dần 0,8 giây cuối video
 fade = np.clip(t / 0.03, 0, 1) * np.clip((VID - t) / 0.8, 0, 1)
 # tiếng hiệu ứng: gần như tắt lúc bay (gió), lên đủ ngay trước tiếng nổ máy
