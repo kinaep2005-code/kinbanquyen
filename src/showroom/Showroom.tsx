@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
 import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
@@ -277,6 +277,34 @@ function Slot({ entry, car, spot, selected, hovered, lit, lamps, priority, onHov
 /* ---------- cảnh ---------- */
 const ENV_NORMAL = 0.9;
 const DARK_ENV = 0.04;
+
+/*
+ * Ánh phản chiếu trên sơn xe: đèn âm trần, vòng đèn trên bục, trần sáng, ánh trời qua vách kính.
+ * Tách riêng + memo: <Environment> của drei chạy lại hiệu ứng mỗi lần con của nó đổi (JSX mới mỗi lần vẽ lại),
+ * tức là mỗi lần cảnh vẽ lại (vd thông số máy cập nhật 2 giây một lần) nó chụp lại môi trường và đặt
+ * scene.environmentIntensity về mức tối đa → xe loé sáng một khung lúc gara đang tối (màn mở đầu, bấm CHƠI).
+ */
+const StudioEnv = memo(function StudioEnv({ room }: { room: Room }) {
+  const dl = useMemo(() => downlights(room), [room]);
+  const midZ = (room.z0 + room.z1) / 2;
+  return (
+    <Environment resolution={256} frames={1} environmentIntensity={ENV_NORMAL}>
+      {dl.map(([x, z], i) => <Lightformer key={i} form="circle" intensity={6} position={[x, CEIL, z]} rotation-x={Math.PI / 2} scale={0.3} />)}
+      <Lightformer form="ring" intensity={4} position={[0, CEIL - 0.1, 0]} rotation-x={Math.PI / 2} scale={9.5} />
+      {/* trần tối + các dải đèn dài kiểu studio chụp xe: phản chiếu trên thân xe thành những vệt sáng chạy dọc
+          (nổi đường gân, mặt sơn bóng), thay cho cả một mặt trần phát sáng đều làm xe sáng màu cháy trắng */}
+      <Lightformer form="rect" intensity={0.22} position={[0, CEIL + 0.01, midZ]} rotation-x={Math.PI / 2} scale={[22, room.z1 - room.z0, 1]} color="#ece9e3" />
+      {[-7.5, -4.5, -1.5, 1.5, 4.5, 7.5].map((x) => (
+        <Lightformer key={x} form="rect" intensity={2.4} position={[x, CEIL - 0.02, midZ]} rotation-x={Math.PI / 2} scale={[0.45, room.z1 - room.z0 - 2, 1]} color="#f4f1ea" />
+      ))}
+      <Lightformer form="rect" intensity={1.2} color="#d9dce6" position={[0, 2, room.z0 + 0.5]} scale={[9, 3.2, 1]} />
+      <Lightformer form="rect" intensity={1.1} color="#7d8fc0" position={[room.x1 + 3, 2, midZ]} rotation-y={-Math.PI / 2} scale={[room.z1 - room.z0, 3.6, 1]} />
+      <Lightformer form="rect" intensity={0.9} color="#e8a878" position={[room.x1 + 3, 0.9, room.z0 + 4]} rotation-y={-Math.PI / 2} scale={[8, 1.2, 1]} />
+      <Lightformer form="rect" intensity={0.9} color="#7d8fc0" position={[0, 2, room.z1 + 3]} rotation-y={Math.PI} scale={[22, 3.6, 1]} />
+      <Lightformer form="rect" intensity={0.8} color="#f0c08e" position={[room.x0 + 0.5, 2, midZ]} rotation-y={Math.PI / 2} scale={[room.z1 - room.z0, 3.6, 1]} />
+    </Environment>
+  );
+});
 
 /*
  * Canh màn hình đen: mỗi giây đọc 3 hàng điểm ảnh của khung hình vừa vẽ. Đen kịt (toàn số 0 — dấu hiệu giá trị
@@ -938,30 +966,13 @@ function Scene({ entries, cars, selected, onSelect, onActivate, launch, intro, a
     else focus(spotOf[i]);
   };
 
-
-  const dl = useMemo(() => downlights(room), [room]);
   const shadowKey = `${loaded}|${layoutKey}`;
   const midZ = (room.z0 + room.z1) / 2;
 
   return (
     <>
       <color attach="background" args={["#020203"]} />
-      {/* phản chiếu trên sơn xe: đèn âm trần, vòng đèn trên bục, trần sáng, ánh trời qua vách kính */}
-      <Environment resolution={256} frames={1} environmentIntensity={ENV_NORMAL} key={layoutKey}>
-        {dl.map(([x, z], i) => <Lightformer key={i} form="circle" intensity={6} position={[x, CEIL, z]} rotation-x={Math.PI / 2} scale={0.3} />)}
-        <Lightformer form="ring" intensity={4} position={[0, CEIL - 0.1, 0]} rotation-x={Math.PI / 2} scale={9.5} />
-        {/* trần tối + các dải đèn dài kiểu studio chụp xe: phản chiếu trên thân xe thành những vệt sáng chạy dọc
-            (nổi đường gân, mặt sơn bóng), thay cho cả một mặt trần phát sáng đều làm xe sáng màu cháy trắng */}
-        <Lightformer form="rect" intensity={0.22} position={[0, CEIL + 0.01, midZ]} rotation-x={Math.PI / 2} scale={[22, room.z1 - room.z0, 1]} color="#ece9e3" />
-        {[-7.5, -4.5, -1.5, 1.5, 4.5, 7.5].map((x) => (
-          <Lightformer key={x} form="rect" intensity={2.4} position={[x, CEIL - 0.02, midZ]} rotation-x={Math.PI / 2} scale={[0.45, room.z1 - room.z0 - 2, 1]} color="#f4f1ea" />
-        ))}
-        <Lightformer form="rect" intensity={1.2} color="#d9dce6" position={[0, 2, room.z0 + 0.5]} scale={[9, 3.2, 1]} />
-        <Lightformer form="rect" intensity={1.1} color="#7d8fc0" position={[room.x1 + 3, 2, midZ]} rotation-y={-Math.PI / 2} scale={[room.z1 - room.z0, 3.6, 1]} />
-        <Lightformer form="rect" intensity={0.9} color="#e8a878" position={[room.x1 + 3, 0.9, room.z0 + 4]} rotation-y={-Math.PI / 2} scale={[8, 1.2, 1]} />
-        <Lightformer form="rect" intensity={0.9} color="#7d8fc0" position={[0, 2, room.z1 + 3]} rotation-y={Math.PI} scale={[22, 3.6, 1]} />
-        <Lightformer form="rect" intensity={0.8} color="#f0c08e" position={[room.x0 + 0.5, 2, midZ]} rotation-y={Math.PI / 2} scale={[room.z1 - room.z0, 3.6, 1]} />
-      </Environment>
+      <StudioEnv room={room} key={layoutKey} />
       <hemisphereLight args={["#fffaf2", "#0a0a0c", 0.06]} />
 
       <Floor room={room} res={tier.floor} />
