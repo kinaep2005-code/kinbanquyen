@@ -23,7 +23,7 @@ Bố cục: khung trên là **mô hình 3D** (cùng cảnh, vật liệu đất 
 ## Sửa chữ, tên tài khoản, lời kêu gọi
 
 Sửa `cockpit/config.json` (tag, @tên, tiêu đề, nhãn 2 khung, sticker, chân trang)
-rồi chỉ cần ghép lại, không phải quay lại:
+rồi chỉ cần ghép lại, không phải quay lại (~3 phút): `./promo/make-cockpit.sh --ghep`, hoặc từng bước:
 
 ```bash
 node promo/lib/compose.cjs promo/cockpit/layout.html promo/cockpit/config.json promo/out/cut promo/out/comp

@@ -14,7 +14,7 @@ Mở app là bay qua hồ bơi vào gara, đèn rọi bật, bấm CHƠI là n�
 ✅ Lưu nhiều tài khoản Riot, bấm CHƠI là tự đăng nhập
 ✅ Miễn phí, chạy trên Windows
 
-Link tải ở bio 👆
+Comment "code" để nhận link tải 👇
 
 #gaming #pcgaming #gamingsetup #launcher #3d #threejs #indiedev #valorant #xuhuong #fyp
 
