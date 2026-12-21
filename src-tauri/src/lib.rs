@@ -164,6 +164,87 @@ fn find_model_file(dir: &Path, depth: usize) -> Option<PathBuf> {
     subdirs.into_iter().find_map(|d| find_model_file(&d, depth + 1))
 }
 
+fn has_ext(p: &Path, exts: &[&str]) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// File .gltf nằm ngay trong thư mục (ưu tiên hơn .glb đi kèm nếu có).
+fn gltf_in(dir: &Path) -> Option<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_file() && has_ext(p, &["gltf"])).collect();
+    v.sort();
+    v.into_iter().next()
+}
+
+/// Thư mục chứa trực tiếp file .gltf (mẫu xe dạng glTF kèm texture, ví dụ zip Sketchfab đã giải nén).
+fn is_gltf_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().any(|e| e.path().is_file() && has_ext(&e.path(), &["gltf"])))
+        .unwrap_or(false)
+}
+
+fn collect_models(dir: &Path, depth: usize, out: &mut Vec<String>) {
+    if out.len() >= 200 {
+        return;
+    }
+    if is_gltf_dir(dir) {
+        // cả thư mục là một xe (file .gltf + .bin + texture)
+        out.push(dir.to_string_lossy().into_owned());
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            if depth < 4 {
+                collect_models(&p, depth + 1, out);
+            }
+        } else if has_ext(&p, &["glb", "zip"]) && out.len() < 200 {
+            out.push(p.to_string_lossy().into_owned());
+        }
+    }
+}
+
+/// Liệt kê các mẫu xe trong một thư mục (kể cả thư mục con): file .glb, .zip, và thư mục glTF.
+#[tauri::command]
+fn scan_model_dir(dir: String) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_models(Path::new(&dir), 0, &mut out);
+    out
+}
+
+/// Chép nguyên một thư mục mẫu xe glTF sang `dest` (có giới hạn dung lượng và số file).
+fn copy_model_dir(src: &Path, dest: &Path, total: &mut u64, files: &mut usize, depth: usize) -> Result<(), String> {
+    if depth > 6 {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    for entry in std::fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+        let p = entry.path();
+        let ft = entry.file_type().map_err(|e| e.to_string())?;
+        if ft.is_symlink() {
+            continue;
+        }
+        let out = dest.join(entry.file_name());
+        if ft.is_dir() {
+            copy_model_dir(&p, &out, total, files, depth + 1)?;
+        } else {
+            *files += 1;
+            *total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if *files > MAX_ZIP_FILES {
+                return Err("Thư mục xe có quá nhiều file".into());
+            }
+            if *total > MAX_ZIP_BYTES {
+                return Err("Thư mục xe quá lớn (trên 1 GB)".into());
+            }
+            std::fs::copy(&p, &out).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// Chép file người dùng chọn (ảnh bìa hoặc mẫu xe 3D) vào thư mục dữ liệu của app
 /// (AppData/.../covers hoặc .../models) để file vẫn còn dù bản gốc bị xóa. Trả về đường dẫn mới.
 /// Mẫu xe dạng .zip (glTF kèm texture) được giải nén vào một thư mục riêng.
@@ -264,6 +345,27 @@ fn save_asset(app: AppHandle, kind: String, id: String, src: String) -> Result<S
     };
     let safe_id = safe_asset_id(&id)?;
     let src = PathBuf::from(src);
+    // mẫu xe dạng thư mục glTF (scene.gltf + scene.bin + textures/)
+    if kind == "models" && src.is_dir() {
+        if !is_gltf_dir(&src) {
+            return Err("Thư mục không có file .gltf".into());
+        }
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(&kind);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        remove_asset_files(&dir, &safe_id)?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let target = dir.join(format!("{safe_id}_{stamp}"));
+        let (mut total, mut files) = (0u64, 0usize);
+        let res = copy_model_dir(&src, &target, &mut total, &mut files, 0)
+            .and_then(|_| gltf_in(&target).ok_or_else(|| "Không thấy file .gltf".into()));
+        if res.is_err() {
+            let _ = std::fs::remove_dir_all(&target);
+        }
+        return res.map(|m| m.to_string_lossy().into_owned());
+    }
     let ext = src
         .extension()
         .and_then(|e| e.to_str())
@@ -340,6 +442,7 @@ pub fn run() {
             scan_games,
             music_allow,
             music_scan_dir,
+            scan_model_dir,
             accounts::account_set_password,
             accounts::account_delete_password,
             accounts::account_reveal_password,
@@ -396,4 +499,34 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("Không khởi động được kinbanquyen");
+}
+
+#[cfg(test)]
+mod model_dir_tests {
+    use super::*;
+
+    #[test]
+    fn finds_glb_zip_and_gltf_folders() {
+        let root = std::env::temp_dir().join(format!("cockpit-models-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for f in ["a.glb", "b.zip", "notes.txt", "sub/c.GLB", "gl/scene.gltf", "gl/scene.bin", "gl/textures/x.png", "gl/inner.glb"] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+        }
+        let found = scan_model_dir(root.to_string_lossy().into_owned());
+        let rel: Vec<String> = found
+            .iter()
+            .map(|p| Path::new(p).strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert_eq!(rel, vec!["a.glb", "b.zip", "gl", "sub/c.GLB"]);
+
+        let dest = root.join("copy");
+        let (mut total, mut files) = (0u64, 0usize);
+        copy_model_dir(&root.join("gl"), &dest, &mut total, &mut files, 0).unwrap();
+        assert_eq!(files, 4);
+        assert!(dest.join("textures/x.png").is_file());
+        assert_eq!(gltf_in(&dest).unwrap(), dest.join("scene.gltf"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

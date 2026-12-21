@@ -8,6 +8,7 @@ type Props = {
   onClose: () => void;
   onPick: (carId: string | undefined) => void;
   onImport: () => void;
+  onImportFolder: () => void;
   onFlip: (car: GarageCar) => void;
   onDelete: (car: GarageCar) => void;
   onPickSound: (car: GarageCar, kind: SoundKind) => void;
@@ -22,7 +23,7 @@ type SoundKind = "start" | "rev";
 /**
  * Bảng "Đổi xe" bên phải. Không che showroom: bấm xe nào là xe đó lên bục ngay để xem thử.
  */
-export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDelete, onPickSound, onClearSound, onTestSound, onSetBuiltin, usage }: Props) {
+export function CarPicker({ item, cars, onClose, onPick, onImport, onImportFolder, onFlip, onDelete, onPickSound, onClearSound, onTestSound, onSetBuiltin, usage }: Props) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [soundOf, setSoundOf] = useState<string | null>(null);
   const open = !!item;
@@ -120,9 +121,13 @@ export function CarPicker({ item, cars, onClose, onPick, onImport, onFlip, onDel
         ))}
       </ul>
 
-      <button className="btn btn-primary garage-import" onClick={onImport}>+ Nhập xe vào gara (.glb, .zip)</button>
+      <div className="garage-import-row">
+        <button className="btn btn-primary garage-import" onClick={onImport}>+ Nhập file xe</button>
+        <button className="btn garage-import" onClick={onImportFolder}>+ Nhập thư mục</button>
+      </div>
       <p className="garage-note">
-        Chọn được nhiều file một lúc. File .zip tải từ Sketchfab không cần giải nén.
+        File .glb hoặc .zip; chọn được nhiều file một lúc, hoặc chọn một thư mục để nhập mọi xe bên trong (cả thư mục con, thư mục .gltf
+        đã giải nén). File .zip tải từ Sketchfab không cần giải nén.
         Xe trong gara dùng chung cho mọi game/app; khi thêm mục mới, app tự chọn xe ít được dùng nhất.
       </p>
     </aside>

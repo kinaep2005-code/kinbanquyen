@@ -9,7 +9,7 @@ const UPPER = new Set(["bmw", "amg", "gt", "gts", "gtr", "rs", "gti", "sti", "sr
 /** "2019_porsche_911_991.2_gt3_rs.glb" → "2019 Porsche 911 991.2 GT3 RS" */
 export const carNameFromFile = (p: string) =>
   (p.split(/[\\/]/).pop() ?? "")
-    .replace(/\.(glb|zip)$/i, "")
+    .replace(/\.(glb|gltf|zip)$/i, "")
     .replace(/[_-]+/g, " ")
     .trim()
     .split(/\s+/)

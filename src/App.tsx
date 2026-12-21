@@ -323,6 +323,21 @@ export default function App() {
     else notify(added.length > 1 ? `Đã thêm ${added.length} xe vào gara` : `Đã thêm ${added[0].name} vào gara`);
   };
 
+  /** Nhập cả một thư mục xe: mọi file .glb/.zip và thư mục glTF bên trong (kể cả thư mục con). */
+  const importCarFolder = async () => {
+    if (!isTauri) return notify("Nhập mẫu xe chỉ dùng được trong app");
+    const dir = await open({ directory: true, title: "Chọn thư mục chứa các mẫu xe 3D" });
+    if (typeof dir !== "string") return;
+    const paths = await invoke<string[]>("scan_model_dir", { dir });
+    if (!paths.length) return notify("Thư mục này không có mẫu xe (.glb, .zip hoặc thư mục .gltf)");
+    notify(`Đang chép ${paths.length} mẫu xe…`);
+    const { added, errors } = await garage.importFiles(paths);
+    if (added.length && selItem && !selItem.car) await lib.update(selItem.id, { car: added[0].id });
+    if (added.length) sfx.chime();
+    if (errors.length) notify(`Đã thêm ${added.length} xe, ${errors.length} lỗi: ${errors[0]}`);
+    else notify(`Đã thêm ${added.length} xe vào gara`);
+  };
+
   /** Thêm các mục chọn từ màn Quét máy: tự gắn xe, chép ảnh bìa/ảnh nền Steam vào AppData. */
   const addScanned = async (found: FoundItem[]) => {
     const now = Date.now();
@@ -525,6 +540,7 @@ export default function App() {
         onClose={closePanel}
         onPick={(car) => selItem && lib.update(selItem.id, { car })}
         onImport={importCars}
+        onImportFolder={importCarFolder}
         onFlip={(c) => garage.update(c.id, { flip: !c.flip })}
         onDelete={deleteCar}
         onPickSound={pickCarSound}
