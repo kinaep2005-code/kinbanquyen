@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; }
+body { font-family: Inter, sans-serif; color: #121214; background: #ececef;
+  background-image: radial-gradient(1200px 700px at 50% -10%, #ffffff 0%, rgba(255,255,255,0) 70%), radial-gradient(900px 600px at 50% 110%, #e2e2e7 0%, rgba(226,226,231,0) 70%); }
+.emo { font-family: 'Noto Color Emoji'; font-weight: 400; }
+.top { position: absolute; top: 46px; left: 40px; right: 40px; display: flex; align-items: center; gap: 12px; }
+.tag { height: 50px; padding: 0 22px; border-radius: 25px; border: 2px solid #cfcfd6; background: rgba(255,255,255,.55); font: 500 22px/46px Inter; color: #2a2a30; }
+.handle { margin-left: auto; height: 54px; padding: 0 26px; border-radius: 27px; background: #111114; color: #fff; font: 600 23px/54px Inter; }
+.headline { position: absolute; top: 128px; left: 50%; transform: translateX(-50%); height: 96px; padding: 0 38px; border-radius: 48px; background: #fff;
+  box-shadow: 0 0 0 8px rgba(255,255,255,.55), 0 14px 40px rgba(20,20,40,.10); display: flex; align-items: center; gap: 16px; white-space: nowrap;
+  font: 700 40px/1 Inter; letter-spacing: -0.5px; }
+.headline .op { color: #9a9aa3; font-weight: 500; }
+.headline .emo { font-size: 40px; }
+.card { position: absolute; left: 40px; width: 1000px; height: 562px; border-radius: 32px; overflow: hidden; background: #0b0b0d;
+  box-shadow: 0 30px 60px -18px rgba(15,15,30,.35), 0 8px 18px rgba(15,15,30,.12); }
+.card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+#c1 { top: 270px; background: #9b9ba0; }
+#c2 { top: 880px; }
+.label { position: absolute; left: 58px; height: 58px; padding: 0 24px 0 18px; border-radius: 29px; background: #fff; display: flex; align-items: center; gap: 12px;
+  font: 700 26px/1 Inter; box-shadow: 0 6px 18px rgba(0,0,0,.14); z-index: 5; }
+#l1 { top: 240px; } #l2 { top: 850px; }
+.dot { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg,#cfcfd4,#8c8c94); }
+.dot.red { border-radius: 50%; background: #e10a1e; box-shadow: 0 0 0 5px rgba(225,10,30,.18); }
+.cap { position: absolute; left: 40px; right: 40px; top: 1478px; height: 150px; }
+.capin { position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; gap: 22px; will-change: transform, opacity; }
+.num { font: 800 34px/1 BC; color: #e10a1e; padding-top: 12px; letter-spacing: 1px; }
+.ctext { font: 800 76px/0.95 BC; text-transform: uppercase; letter-spacing: 0.5px; color: #111114; }
+.csub { font: 500 27px/1.25 Inter; color: #5d5d66; margin-top: 12px; }
+.bar { position: absolute; left: 40px; right: 40px; top: 1650px; height: 6px; border-radius: 3px; background: #dcdce2; overflow: hidden; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #111114; border-radius: 3px; }
+.sticker { position: absolute; left: 46px; top: 1700px; width: 330px; height: 132px; transform: rotate(-3deg); background: #fff; border: 4px solid #111114; border-radius: 22px;
+  box-shadow: 6px 8px 0 #111114; padding: 18px 22px; }
+.sticker .k { font: 800 18px/1 Inter; letter-spacing: 3px; color: #111114; display: flex; align-items: center; gap: 10px; }
+.sticker .k b { width: 30px; height: 30px; border-radius: 50%; background: #e10a1e; color: #fff; font: 800 17px/30px Inter; text-align: center; letter-spacing: 0; }
+.sticker .big { font: 800 54px/1 BC; margin-top: 12px; letter-spacing: 0.5px; }
+.sticker .big span { color: #e10a1e; }
+.side { position: absolute; right: 40px; top: 1712px; text-align: right; }
+.side .v { display: inline-flex; height: 52px; border-radius: 26px; border: 2px solid #cfcfd6; padding: 0 22px; font: 600 22px/48px Inter; color: #2a2a30; background: rgba(255,255,255,.6); }
+.side .v span { color: #9a9aa3; margin: 0 10px; }
+.side .p { font: 500 21px/1.4 Inter; color: #6b6b74; margin-top: 14px; }
+.foot { position: absolute; left: 40px; right: 40px; bottom: 30px; display: flex; justify-content: space-between; font: 500 19px/1 Inter; color: #8a8a93; }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 20; }
+</style></head>
+<body>
+<div class="top" id="top"><div class="handle" id="handle"></div></div>
+<div class="headline" id="hl"></div>
+<div class="label" id="l1"><i class="dot"></i><span id="l1t"></span></div>
+<div class="card" id="c1"><img id="i1"></div>
+<div class="label" id="l2"><i class="dot red"></i><span id="l2t"></span></div>
+<div class="card" id="c2"><img id="i2"></div>
+<div class="cap"><div class="capin" id="cap"><div class="num" id="num"></div><div><div class="ctext" id="ctext"></div><div class="csub" id="csub"></div></div></div></div>
+<div class="bar"><i id="bar"></i></div>
+<div class="sticker"><div class="k"><b>↓</b><span id="ctak"></span></div><div class="big" id="ctab"></div></div>
+<div class="side"><div class="v" id="ver"></div><div class="p" id="plat"></div></div>
+<div class="foot"><span id="f1"></span><span id="f2"></span></div>
+<div class="flash" id="flash"></div>
+<script>
+const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+window.setup = (cfg) => {
+  window.CFG = cfg;
+  const T = cfg.text;
+  $('handle').textContent = T.handle;
+  for (const t of T.tags) { const d = document.createElement('div'); d.className = 'tag'; d.textContent = t; $('top').insertBefore(d, $('handle')); }
+  // tiêu đề: mảng các phần; "+" "=" là dấu, chuỗi bắt đầu bằng emoji thì dùng font emoji
+  $('hl').innerHTML = T.headline.map((p) => p === '+' || p === '=' ? `<span class="op">${p}</span>` : /^\p{Extended_Pictographic}/u.test(p) ? `<span class="emo">${esc(p)}</span>` : `<span>${esc(p)}</span>`).join('');
+  $('l1t').textContent = T.label1; $('l2t').textContent = T.label2;
+  $('ctak').textContent = T.ctaSmall; $('ctab').innerHTML = esc(T.ctaBig).replace(/\*(.+?)\*/g, '<span>$1</span>');
+  $('ver').innerHTML = T.version.map(esc).join('<span>|</span>'); $('plat').textContent = T.platforms;
+  $('f1').textContent = T.footLeft; $('f2').textContent = T.footRight;
+};
+window.frame = async (f) => {
+  const C = window.CFG, N = C.total;
+  const i1 = document.getElementById('i1'), i2 = document.getElementById('i2');
+  i1.src = C.clay(f); i2.src = C.real(f);
+  await Promise.all([i1.decode(), i2.decode()]);
+  // caption segment
+  let seg = C.caps[0];
+  for (const s of C.caps) if (f >= s.from) seg = s;
+  const k = seg.instant ? 99 : (f - seg.from) / 14;
+  const cap = document.getElementById('cap');
+  document.getElementById('num').textContent = seg.n;
+  document.getElementById('ctext').textContent = seg.t;
+  document.getElementById('csub').textContent = seg.s;
+  const e = ease(k);
+  cap.style.transform = 'translateY(' + ((1 - e) * 40) + 'px)';
+  cap.style.opacity = String(Math.min(1, k * 1.4));
+  document.getElementById('bar').style.width = ((f + 1) / N * 100) + '%';
+  const fl = C.flashes.reduce((a, at) => Math.max(a, f >= at ? Math.max(0, 1 - (f - at) / 10) : 0), 0);
+  document.getElementById('flash').style.opacity = String(fl * 0.55);
+};
+</script>
+</body></html>

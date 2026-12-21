@@ -1,0 +1,50 @@
+# Video quảng cáo 9:16
+
+Bộ công cụ quay video dọc (1080×1920, 60 khung/giây) giới thiệu app, để đăng TikTok / Reels / YouTube Shorts.
+Hình lấy **trực tiếp từ app** (chạy bằng `npm run dev` trong Chromium không màn hình), không phải dựng lại.
+
+```bash
+./promo/make-cockpit.sh
+```
+
+Kết quả: `promo/out/cockpit-9x16-60fps.mp4` (~12 giây). Thư mục `promo/out/` không đưa lên GitHub.
+
+## Video Cockpit gồm gì
+
+Một cảnh quay liền mạch, 4 đoạn, mỗi đoạn một dòng chữ:
+
+1. **Bay vào biệt thự**: lướt qua hồ bơi, vào gara (màn mở đầu thật của app, tua nhanh)
+2. **Đèn rọi bật, xe nổ máy**: gara tối, đèn rọi, đèn phòng bật từng dãy
+3. **Kéo chuột xoay 360°**: kéo chuột trên sàn, camera xoay quanh xe
+4. **Bấm CHƠI là nổ máy**: xe quay đầu, đèn pha, camera lao vào, viền phim
+
+Bố cục: khung trên là **mô hình 3D** (cùng cảnh, vật liệu đất sét trắng), khung dưới là **app thật** có giao diện.
+
+## Sửa chữ, tên tài khoản, lời kêu gọi
+
+Sửa `cockpit/config.json` (tag, @tên, tiêu đề, nhãn 2 khung, chú thích từng đoạn, sticker, chân trang)
+rồi chỉ cần ghép lại, không phải quay lại:
+
+```bash
+node promo/lib/compose.cjs promo/cockpit/layout.html promo/cockpit/config.json promo/out/cut promo/out/comp
+```
+
+và chạy lại bước xuất mp4 (dòng `ffmpeg` cuối `make-cockpit.sh`).
+
+## Cách hoạt động
+
+- `lib/vt-shim.js`: **thời gian ảo**. Thay `performance.now`, `requestAnimationFrame`, `setTimeout`… để app
+  chỉ chạy tới khi được bảo "tiến 1/60 giây". Máy vẽ chậm (dựng bằng CPU, 2–3 giây một khung) mà video
+  vẫn mượt đúng 60 khung/giây.
+- `lib/browser.cjs`: mở app, dựng hình bằng Mesa llvmpipe (dùng mọi nhân CPU), chế độ đất sét, đo khung đen.
+- `cockpit/capture.cjs`: kịch bản quay (tốc độ từng đoạn, thao tác chuột). Chạy 2 lượt song song: `real` và `clay`.
+- `lib/trim.py` → `lib/compose.cjs` (+ `cockpit/layout.html`) → `lib/sfx.py` (gió, tiếng đèn, tiếng nổ máy /
+  rồ ga thu thật trong `public/sounds`) → `ffmpeg`.
+
+Video chỉ có tiếng hiệu ứng, không có nhạc nền: thêm nhạc đang thịnh hành ngay trên TikTok / Reels sẽ được đề xuất tốt hơn.
+
+## Mẫu xe
+
+Xe ở bục giữa là **Car Concept** (Khronos glTF Sample Assets, Eric Chadwick / Darmstadt Graphics Group,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), tự tải về khi chạy. Giấy phép yêu cầu ghi công:
+đã có ở chân video, nên ghi thêm trong phần mô tả bài đăng.

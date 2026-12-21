@@ -1,0 +1,21 @@
+{
+  "text": {
+    "handle": "@kinbanquyen",
+    "tags": ["Desktop app", "3D / WebGL", "Tauri + React"],
+    "headline": ["🎮", "Launcher game", "+", "🏎️", "Showroom 3D", "=", "🤩"],
+    "label1": "Mô hình 3D",
+    "label2": "Trong app",
+    "ctaSmall": "TẢI MIỄN PHÍ",
+    "ctaBig": "LINK Ở *BIO*",
+    "version": ["Cockpit", "v0.8.7"],
+    "platforms": "Windows · Steam, Epic, Riot",
+    "footLeft": "© 2026 kinbanquyen · quay trực tiếp từ app",
+    "footRight": "Xe 3D: Car Concept – DGG, CC BY 4.0"
+  },
+  "captions": [
+    { "tag": "fly", "n": "01", "t": "Bay vào biệt thự", "s": "Mở app là lướt qua hồ bơi, vào thẳng gara" },
+    { "tag": "intro", "n": "02", "t": "Đèn rọi bật, xe nổ máy", "s": "Mỗi game, mỗi app là một siêu xe trên bục" },
+    { "tag": "orbit", "n": "03", "t": "Kéo chuột xoay 360°", "s": "Mẫu xe 3D thật, nhập thẳng file .glb" },
+    { "tag": "launch", "n": "04", "t": "Bấm CHƠI là nổ máy", "s": "Đèn pha bật, camera lao vào, mở game" }
+  ]
+}
