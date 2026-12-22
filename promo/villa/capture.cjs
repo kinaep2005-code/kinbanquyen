@@ -81,16 +81,18 @@ const storage = {
   const JSONF = path.join(OUT, `frames-${MODE}.json`);
   const have = fs.readdirSync(path.join(OUT, MODE)).filter((f) => f.endsWith('.jpg')).length;
   const frames = fs.existsSync(JSONF) ? JSON.parse(fs.readFileSync(JSONF, 'utf8')).frames.slice(0, have) : [];
-  const from = frames.length;
+  // FROM=a TO=b: chỉ quay lại các khung [a, b) (vd sau khi sửa một đoạn đường bay), giữ nguyên khung khác
+  const from = process.env.FROM ? +process.env.FROM : frames.length;
+  const to = process.env.TO ? +process.env.TO : Math.min(N, MAX);
   // vài khung làm nóng ở điểm bắt đầu (bóng đổ, bộ hậu kỳ)
   for (let k = 0; k < 8; k++) await step(from);
-  for (let i = from; i < Math.min(N, MAX); i++) {
+  for (let i = from; i < to; i++) {
     await step(i);
     await page.screenshot({ path: path.join(OUT, MODE, `${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 93 });
-    frames.push({ i, t: i / 60 * 1000, tag: 'villa', lum: +(await page.evaluate(() => window.__lum())).toFixed(1) });
+    frames[i] = { i, t: i / 60 * 1000, tag: 'villa', lum: +(await page.evaluate(() => window.__lum())).toFixed(1) };
     if (i % 10 === 0) { prog(`${i}/${N} ${new Date().toISOString()}`); fs.writeFileSync(JSONF, JSON.stringify({ frames })); }
   }
   fs.writeFileSync(JSONF, JSON.stringify({ frames }));
-  prog(`xong ${frames.length} khung`);
+  prog(`xong khung ${from}–${to - 1}`);
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

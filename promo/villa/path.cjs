@@ -34,5 +34,9 @@ function interp(t, key) {
   const h00 = 2 * s ** 3 - 3 * s ** 2 + 1, h10 = s ** 3 - 2 * s ** 2 + s, h01 = -2 * s ** 3 + 3 * s ** 2, h11 = s ** 3 - s ** 2;
   return a[key].map((p0, j) => h00 * p0 + h10 * h * m0[j] + h01 * b[key][j] + h11 * h * m1[j]);
 }
-const camAt = (t) => ({ pos: interp(t, 'pos'), look: interp(t, 'look'), fov: FOV });
+const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+// né hàng cây cao bên phải biệt thự (tán ở x 24–34, cao 21–29 m) trong đoạn hạ độ cao: lùi vào trong 8 m, cao thêm
+// 6 m (cách cành lá gần nhất ≥ 4,7 m, đo theo đỉnh lưới của cảnh)
+const dodge = (t) => smooth(2.7, 3.4, t) * (1 - smooth(4.5, 5.3, t));
+const camAt = (t) => { const pos = interp(t, 'pos'), k = dodge(t); pos[0] -= 8 * k; pos[1] += 6 * k; return { pos, look: interp(t, 'look'), fov: FOV }; };
 module.exports = { camAt, DUR, KEYS };
