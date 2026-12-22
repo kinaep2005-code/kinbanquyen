@@ -50,8 +50,38 @@ async function hook(page) {
     const T = await import(urls.find((u) => /deps\/three\.js/.test(u)));
     window.__T = T;
     window.__st = () => [...F._roots.values()][0].store.getState();
+    // camera tự điều khiển (quay phim): chạy sau camera của app, trước bộ hậu kỳ vẽ (ưu tiên 0.5)
+    // __cam({ pos: [x,y,z], look: [x,y,z], fov }) — null = trả camera cho app. Gắn khi gọi lần đầu (app đã dựng xong).
+    window.__camOv = null;
+    let camHooked = false;
+    window.__cam = (o) => {
+      if (!camHooked) {
+        const store = [...F._roots.values()][0].store;
+        store.getState().internal.subscribe({ current: (st) => {
+          const v = window.__camOv;
+          if (!v) return;
+          const c = st.camera;
+          c.position.set(v.pos[0], v.pos[1], v.pos[2]);
+          c.lookAt(v.look[0], v.look[1], v.look[2]);
+          if (v.fov && Math.abs(c.fov - v.fov) > 1e-6) { c.fov = v.fov; c.updateProjectionMatrix(); }
+        } }, 0.5, store);
+        camHooked = true;
+      }
+      window.__camOv = o;
+    };
     const clay = {};
-    const clayFor = (m) => (clay[m.side] ??= new T.MeshStandardMaterial({ color: 0xd4d4d4, roughness: 0.82, metalness: 0, side: m.side }));
+    const clayFor = (m) => {
+      if (!(m.alphaTest > 0 && m.map)) return (clay[m.side] ??= new T.MeshStandardMaterial({ color: 0xd4d4d4, roughness: 0.82, metalness: 0, side: m.side }));
+      // lá cây (ảnh cắt theo alpha): giữ hình lá từ kênh alpha của ảnh, bỏ màu → lá đất sét trắng
+      const k = `leaf|${m.side}|${m.alphaTest}|${m.map.uuid}`;
+      if (!clay[k]) {
+        const c = new T.MeshStandardMaterial({ color: 0xcfcfcf, emissive: 0x5a5a5a, roughness: 0.9, metalness: 0, side: m.side, map: m.map, alphaTest: m.alphaTest });
+        c.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n diffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif'); };
+        c.customProgramCacheKey = () => 'clay-leaf';
+        clay[k] = c;
+      }
+      return clay[k];
+    };
     // đổi sang đất sét: vật liệu đục thông thường; giữ kính, nước, shader riêng và đèn phát sáng
     const ok = (m) => m && !m.isShaderMaterial && !(m.transparent && m.opacity < 0.98) && !(m.transmission > 0) &&
       (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || (m.isMeshBasicMaterial && m.map)) &&

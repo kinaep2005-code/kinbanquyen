@@ -20,6 +20,17 @@ Một cảnh quay liền mạch, 4 đoạn (không chữ chú thích):
 
 Bố cục: khung trên là **mô hình 3D** (cùng cảnh, vật liệu đất sét trắng), khung dưới là **app** thật có giao diện.
 
+## Video biệt thự (ban ngày)
+
+```bash
+./promo/make-villa.sh
+```
+
+Kết quả: `promo/out/villa-9x16-60fps.mp4` (~12 giây). Camera bay một mạch: trên cao thấy cả biệt thự → lượn vòng hạ
+dần về phía hồ bơi → lướt mặt nước → qua khe cửa kính vào gara → chậm dần trước xe bục giữa dưới dàn đèn rọi.
+Đường bay sửa trong `villa/path.cjs` (các điểm mốc: giây, vị trí camera, điểm nhìn), tiêu đề trong `villa/config.json`,
+tiếng trong `villa/sound.py`. Ghép lại chữ / tiếng không cần quay lại: `./promo/make-villa.sh --ghep`.
+
 ## Sửa chữ, tên tài khoản, lời kêu gọi
 
 Sửa `cockpit/config.json` (tag, @tên, tiêu đề, nhãn 2 khung, sticker, chân trang)

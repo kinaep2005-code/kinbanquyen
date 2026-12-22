@@ -1,0 +1,30 @@
+{
+  "text": {
+    "handle": "@kinbanquyen",
+    "tags": [
+      "Desktop app",
+      "3D / WebGL",
+      "Tauri + React"
+    ],
+    "headline": [
+      "🏡",
+      "Dream villa",
+      "+",
+      "🏎️",
+      "Showroom 3D",
+      "=",
+      "🤩"
+    ],
+    "label1": "Model 3D",
+    "label2": "App",
+    "ctaSmall": "FREE DOWNLOAD",
+    "ctaBig": "CMT *\"CODE\"* = LINK",
+    "version": [
+      "Cockpit",
+      "v0.8.7"
+    ],
+    "platforms": "Windows · Steam, Epic, Riot",
+    "footLeft": "© 2026 kinbanquyen · quay trực tiếp từ app",
+    "footRight": ""
+  }
+}
