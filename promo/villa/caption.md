@@ -2,11 +2,11 @@
 
 ## Tiêu đề / dòng đầu (YouTube Shorts dùng làm tiêu đề)
 
-My game launcher lives in a dream villa 🏡🏎️
+Come tour the dream villa inside my game launcher 🏡🏎️
 
 ## Mô tả (TikTok / Reels / Shorts)
 
-A sunny day at the villa ☀️ Glide over the pools, slip through the glass doors, and there it is: a BMW M4 under the showroom spotlights 🏎️
+A sunny day at the villa ☀️ Drift over the terraces and the fire-pit lounge, glide along the pools past the sofa island, slip through the glass doors… and there it is: a BMW M4 under the showroom spotlights 🏎️
 That's Cockpit, a game launcher where every game you own is a supercar on its own podium. Hit PLAY and you're in 🔥
 
 ✅ Auto-scans your Steam, Epic, Riot & Battle.net games
@@ -23,4 +23,5 @@ Comment "code" and I'll send you the download link 👇
 ## Ghi chú khi đăng
 
 - Video đã có nhạc nền (Concrete Pulse) và tiếng rồ ga BMW ở cuối; bản không nhạc: `villa-9x16-60fps-khong-nhac.mp4`.
-- Ảnh bìa (cover) gợi ý: khung nhìn từ trên cao cả biệt thự (giây 0–1) hoặc xe dưới đèn rọi (giây 11–12).
+  File nhạc chỉ dài 15 giây nên đã được nối thêm một vòng đúng nhịp (giây 14,1 → 5,7 của bài) cho đủ 23 giây; có bản nhạc dài hơn thì gửi lại để ghép thẳng.
+- Ảnh bìa (cover) gợi ý: khung trên cao thấy khu bậc nước (giây 1–3), góc hồ trước có đảo sofa (giây 9–10) hoặc xe dưới đèn rọi (giây 22).
