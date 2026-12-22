@@ -40,6 +40,18 @@ export const SKY_GLSL = `
     return c;
   }`;
 
+/*
+ * Chặn NaN / vô cực ở đầu ra các shader nước tự viết (như cockpitGuard trong Showroom.tsx cho vật liệu dựng sẵn):
+ * ở vài góc nhìn phép tính phản chiếu (pow của số âm rất nhỏ, chia cho thành phần 0 của tia phản xạ) ra NaN,
+ * bộ hậu kỳ toả sáng nhoè nó ra cả khung → màn hình đen. Kiểm tra theo bit (trình dịch shader không bỏ được).
+ */
+export const SAFE_GLSL = `
+  vec4 cgSafe(vec4 c){
+    uvec4 b = floatBitsToUint(c) & uvec4(0x7f800000u);
+    if (any(equal(b, uvec4(0x7f800000u)))) return vec4(0.0);
+    return vec4(min(c.rgb, vec3(64.0)), c.a);
+  }`;
+
 export const ENV_GLSL = `
   uniform samplerCube envCube; uniform float envReady; uniform vec3 probe; uniform vec3 bmin; uniform vec3 bmax;
   vec3 envBox(vec3 P, vec3 R, float lod){
@@ -297,6 +309,7 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
       varying vec3 vW;
       ${SKY_GLSL}
       ${ENV_GLSL}
+      ${SAFE_GLSL}
       ${NOISE_GLSL}
       vec2 sl(vec2 uv){ return texture2D(slopes, uv).xy * 2.0 - 1.0; }
       float caustic(vec2 p){
@@ -454,7 +467,7 @@ export function waterMat(s: PoolSpec, slopes: THREE.Texture) {
         // bọt trắng: sáng theo đèn hồ
         vec3 foamCol = vec3(0.7, 0.8, 0.84) * (0.42 + 0.55 * min(lk, 1.5)) + refl * 0.25;
         col = mix(col, foamCol, foamAmt * 0.8);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = cgSafe(vec4(col, 1.0));
       }`,
   });
 }
@@ -477,6 +490,7 @@ export const sheetMat = new THREE.ShaderMaterial({
     varying vec2 vUv; varying vec3 vW; varying vec3 vN; varying float vFall;
     ${SKY_GLSL}
     ${ENV_GLSL}
+    ${SAFE_GLSL}
     ${NOISE_GLSL}
     void main(){
       float y = vUv.y * vFall;
@@ -495,7 +509,7 @@ export const sheetMat = new THREE.ShaderMaterial({
       vec3 N = normalize(vN + vec3(0.0, (n2 - 0.5) * 0.25, (n3 - 0.5) * 0.35) * (0.3 + aer));
       vec3 V = normalize(vW - cameraPosition);
       if (dot(N, V) > 0.0) N = -N;
-      float fres = 0.04 + 0.96 * pow(1.0 - abs(dot(V, N)), 5.0);
+      float fres = 0.04 + 0.96 * pow(clamp(1.0 - abs(dot(V, N)), 0.0, 1.0), 5.0);
       vec3 R = reflect(V, N);
       vec3 refl = envBox(vW, R, 0.6);
       float lip = 1.0 - smoothstep(0.0, 0.06, y);
@@ -506,7 +520,7 @@ export const sheetMat = new THREE.ShaderMaterial({
       // chân màn nước vỡ thành tia
       float brk = smoothstep(0.82, 1.0, vUv.y);
       a *= 1.0 - brk * smoothstep(0.3, 0.75, n2);
-      gl_FragColor = vec4(col, clamp(a, 0.0, 0.92));
+      gl_FragColor = cgSafe(vec4(col, clamp(a, 0.0, 0.92)));
     }`,
 });
 
@@ -520,6 +534,7 @@ export const jetMat = new THREE.ShaderMaterial({
     uniform float time; varying vec2 vUv; varying vec3 vW; varying vec3 vN;
     ${SKY_GLSL}
     ${ENV_GLSL}
+    ${SAFE_GLSL}
     ${NOISE_GLSL}
     void main(){
       float s = vUv.x;
@@ -531,7 +546,7 @@ export const jetMat = new THREE.ShaderMaterial({
       float brk = smoothstep(0.35, 0.95, s);
       float a = (0.25 + 0.6 * fres) * mix(1.0, smoothstep(0.45, 0.7, n), brk) * smoothstep(0.0, 0.04, s);
       vec3 col = refl * fres * 1.4 + vec3(0.55, 0.7, 0.78) * (0.25 + 0.4 * n) * (0.4 + brk);
-      gl_FragColor = vec4(col, a);
+      gl_FragColor = cgSafe(vec4(col, a));
     }`,
 });
 

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SHELTER, W } from "./weather";
-import { ENV_GLSL, NOISE_GLSL, SKY_GLSL, TIME, envUniforms } from "./water";
+import { ENV_GLSL, NOISE_GLSL, SAFE_GLSL, SKY_GLSL, TIME, envUniforms } from "./water";
 
 /*
  * Mưa rơi: vài nghìn vệt mưa mảnh (kéo dài theo tốc độ rơi như ảnh chụp có nhoè chuyển động), nằm trong
@@ -209,6 +209,7 @@ export function glassDropMat(outward: THREE.Vector3, hole: [number, number, numb
       varying vec2 vUv; varying vec3 vW;
       ${SKY_GLSL}
       ${ENV_GLSL}
+      ${SAFE_GLSL}
       ${NOISE_GLSL}
       // một lớp hạt: mỗi ô tối đa một giọt tròn hơi méo; trả về (pháp tuyến xy, độ phủ, độ dày)
       vec4 beads(vec2 p, float cell, float dens, float rMin, float rMax, float seed){
@@ -281,7 +282,7 @@ export function glassDropMat(outward: THREE.Vector3, hole: [number, number, numb
         // hạt quá nhỏ: hoà thành màn mờ
         a = mix(a, 0.035 * amt, sub);
         c = mix(c, vec3(0.22, 0.23, 0.25) + vec3(0.7, 0.75, 0.9) * wFlash * 0.4, sub);
-        gl_FragColor = vec4(c, a * amt);
+        gl_FragColor = cgSafe(vec4(c, a * amt));
       }`,
   });
 }
